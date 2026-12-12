@@ -1,7 +1,7 @@
 // The page's settings, per machine (~/.floorplan/settings.json): the theme, and the drawer's state
 // and width (`railOpen`/`railWidth`: the names from when it was a rail, kept so saved files still read). Pure: the page bundles this file for the limits and defaults.
 import { DEFAULT_THEME, isThemeName } from './theme.ts';
-import { cleanWords, isModelFile } from './voice.ts';
+import { cleanRules, cleanWords, isModelFile, type VoiceRule } from './voice.ts';
 
 export type Settings = {
   theme: string;
@@ -21,6 +21,8 @@ export type Settings = {
   dockFolded: boolean;
   /** Voice's word list (⋯ → Integrations): handed to Whisper with every recording, as its prompt */
   voiceWords: string[];
+  /** Fixes the reader picked on doubtful words (“sue stand” → Zustand): applied to later takes by the server */
+  voiceRules: VoiceRule[];
   /** Which model in ~/.floorplan/whisper/ Whisper uses, when there are several; null: the only or the largest */
   whisperModel: string | null;
 };
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateCheck: true,
   dockFolded: false,
   voiceWords: [],
+  voiceRules: [],
   whisperModel: null,
 };
 
@@ -74,6 +77,7 @@ export function parseSettings(input: unknown): Partial<Settings> {
   if (typeof raw.updateCheck === 'boolean') out.updateCheck = raw.updateCheck;
   if (typeof raw.dockFolded === 'boolean') out.dockFolded = raw.dockFolded;
   if (Array.isArray(raw.voiceWords)) out.voiceWords = cleanWords(raw.voiceWords);
+  if (Array.isArray(raw.voiceRules)) out.voiceRules = cleanRules(raw.voiceRules);
   if (raw.whisperModel === null || isModelFile(raw.whisperModel)) out.whisperModel = raw.whisperModel;
   return out;
 }

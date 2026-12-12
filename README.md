@@ -27,7 +27,7 @@ In your agent, in the repository you're planning for:
 
 The plan opens in your browser. Plans live in `.floorplan/`, which git ignores; ⋯ → Clear saved data… (or `floorplan clear`) removes the closed ones.
 
-To talk instead of type, press the mic in the composer (or ⌘., which works while typing). It runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on your Mac (`brew install whisper-cpp`, plus a model); ⋯ → Integrations… walks you through both and keeps a list of your own words (names, libraries) for it. No audio leaves the machine.
+To talk instead of type, press the mic in the composer (or ⌘., which works while typing). It runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on your Mac (`brew install whisper-cpp`, plus a model); ⋯ → Integrations… walks you through both and keeps a list of your own words (names, libraries) for it. Words Whisper wasn't sure of are underlined in the box, with a fix from your list one click away; a fix you pick is applied by itself next time. No audio leaves the machine.
 
 ## Commands
 

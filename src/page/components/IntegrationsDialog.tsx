@@ -18,6 +18,7 @@ import {
   megabytes,
   modelCommand,
   PROMPT_BUDGET,
+  RULE_STRIKES,
   WHISPER_MODELS,
   wordsOfText,
 } from '../../shared/voice.ts';
@@ -414,6 +415,43 @@ function Words() {
           {left.length > 6 ? '…' : ''}. Move the ones that matter up.
         </span>
       )}
+      <Rules />
+    </div>
+  );
+}
+
+/** The fixes picked on doubtful words, which later takes get by themselves: each can go */
+function Rules() {
+  const rules = usePlanner((state) => state.settings.voiceRules);
+  if (!rules.length) return null;
+  return (
+    <div data-part='voice-rules' className='flex flex-col gap-1 pt-2'>
+      <span className='text-sm text-muted'>
+        Fixes you picked, applied to later takes. One undone {RULE_STRIKES} times is only suggested; so is a single
+        dictionary word.
+      </span>
+      <ul className='m-0 flex list-none flex-wrap gap-2 p-0'>
+        {rules.map((rule) => (
+          <li
+            key={rule.heard}
+            data-rule={rule.heard}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full bg-surface-2 py-0.5 pr-0.5 pl-2 text-xs',
+              rule.undone >= RULE_STRIKES && 'text-muted',
+            )}
+          >
+            “{rule.heard}” → <span className='font-medium'>{rule.word}</span>
+            <IconButton
+              size='sm'
+              label={`Forget “${rule.heard}”`}
+              data-part='rule-delete'
+              onClick={() => void saveSettings({ voiceRules: rules.filter((item) => item !== rule) })}
+            >
+              <X size={12} />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -476,6 +514,11 @@ function TryIt() {
             {(result.ms / 1000).toFixed(1)} s{model ? ` · ${model}` : ''}
             {words.length > 0 && (heard ? ' · your words were heard' : ' · none of your words in it')}
           </span>
+          {result.unsure.length > 0 && (
+            <span data-part='try-unsure' className='block text-xs text-muted'>
+              Not sure of: {result.unsure.map((word) => `“${word}”`).join(', ')}
+            </span>
+          )}
         </span>
       )}
     </div>

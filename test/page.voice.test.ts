@@ -92,10 +92,34 @@ function fakeAudio(): void {
   });
 }
 
-function writeWhisper(): void {
-  writeFileSync(cli, `#!/bin/sh\nprintf '%s\\n' "$@" >> "${log}"\necho " Move the store."\n`);
+/** The fake whisper-cli; with `json`, it also writes -ojf's file, as the real one does */
+function writeWhisper(json?: object): void {
+  const write = json
+    ? `of=""; prev=""; for arg in "$@"; do [ "$prev" = "-of" ] && of="$arg"; prev="$arg"; done\ncat > "$of.json" <<'JSON'\n${JSON.stringify(json)}\nJSON\n`
+    : '';
+  writeFileSync(cli, `#!/bin/sh\nprintf '%s\\n' "$@" >> "${log}"\n${write}echo " Move the store."\n`);
   chmodSync(cli, 0o755);
 }
+
+/** A take Whisper wasn't sure of: “sue stand” and “doc” */
+const UNSURE_TAKE = {
+  transcription: [
+    {
+      text: ' Move the sue stand store into the doc.',
+      tokens: [
+        [' Move', 0.98],
+        [' the', 0.99],
+        [' sue', 0.31],
+        [' stand', 0.44],
+        [' store', 0.97],
+        [' into', 0.99],
+        [' the', 0.99],
+        [' doc', 0.41],
+        ['.', 0.9],
+      ].map(([text, p]) => ({ text, p })),
+    },
+  ],
+};
 
 const mic = () => must('[data-part=mic]');
 const message = () => must('[name=message]') as HTMLTextAreaElement;
@@ -186,6 +210,70 @@ describe('voice', () => {
     expect(state(planner).outbox).toHaveLength(0);
     expect(state(planner).conversation).toHaveLength(0);
     await type('[name=message]', '');
+  });
+
+  test('unsure words are marked in the box: a fix is learned, Keep drops the mark, a learned fix shows with Undo; the send says dictated', async () => {
+    writeWhisper(UNSURE_TAKE);
+    const take = async (expected: string) => {
+      await click(mic());
+      await until(() => mic().dataset.state === 'recording', 'recording');
+      await click(mic());
+      await until(() => message().value === expected, 'the take in the box');
+    };
+    const marks = () => [...document.querySelectorAll<HTMLElement>('[data-part=voice-marks] [data-mark]')];
+    const caretAt = async (at: number) => {
+      message().setSelectionRange(at, at);
+      fireEvent.click(message());
+      await tick();
+    };
+    await take('Move the sue stand store into the doc.');
+    expect(marks().map((mark) => [mark.textContent, mark.dataset.kind])).toEqual([
+      ['sue stand', 'unsure'],
+      ['doc', 'unsure'],
+    ]);
+    // the layer holds the same text as the box, so the marks sit under their words
+    expect(must('[data-part=voice-marks]').textContent).toBe(message().value + '\u200b');
+
+    await caretAt(11);
+    await until(() => $('[data-part=mark-row]'), 'the fixes');
+    expect(text('[data-part=mark-row]')).toContain('Whisper was 31% sure');
+    await click('[data-fix=Zustand]');
+    expect(message().value).toBe('Move the Zustand store into the doc.');
+    // the other mark moved with its word
+    expect(marks().map((mark) => mark.textContent)).toEqual(['doc']);
+    const settings = join(planner.home, 'settings.json');
+    await until(() => JSON.parse(readFileSync(settings, 'utf8')).voiceRules?.length === 1, 'the fix learned');
+    expect(JSON.parse(readFileSync(settings, 'utf8')).voiceRules).toEqual([
+      { heard: 'sue stand', word: 'Zustand', undone: 0 },
+    ]);
+
+    await caretAt(34);
+    await click('[data-part=mark-keep]');
+    expect(message().value).toBe('Move the Zustand store into the doc.');
+    expect($('[data-part=voice-marks]')).toBeNull();
+
+    await click('[data-part=send]');
+    await until(() => state(planner).conversation.length === 1, 'sent');
+    expect(state(planner).conversation[0]).toMatchObject({
+      message: 'Move the Zustand store into the doc.',
+      dictated: true,
+    });
+
+    // the next take has the fix already, marked as a rule's, with Undo
+    await take('Move the Zustand store into the doc.');
+    expect(marks().map((mark) => [mark.textContent, mark.dataset.kind])).toEqual([
+      ['Zustand', 'fixed'],
+      ['doc', 'unsure'],
+    ]);
+    await caretAt(10);
+    await click('[data-part=mark-undo]');
+    expect(message().value).toBe('Move the sue stand store into the doc.');
+    await until(() => JSON.parse(readFileSync(settings, 'utf8')).voiceRules[0].undone === 1, 'the undo counted');
+    // typing through a mark takes it away
+    await type('[name=message]', 'Move the sue stand store into the do.');
+    expect($('[data-part=voice-marks]')).toBeNull();
+    await type('[name=message]', '');
+    writeWhisper();
   });
 
   test('⌘. starts a take from inside the box without typing, and Esc throws it away before Whisper sees it', async () => {

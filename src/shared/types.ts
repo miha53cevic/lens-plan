@@ -28,7 +28,8 @@ export type Target = {
   quote: string | null;
 };
 
-export type Comment = { id: string; target: Target; text: string; at: string };
+/** `dictated`: some of its text came from voice, so it may hold a mishearing */
+export type Comment = { id: string; target: Target; text: string; at: string; dictated?: true };
 
 export type SendKind = 'feedback' | 'build' | 'end';
 
@@ -43,6 +44,8 @@ export type Delivery = {
   defaults: Answers;
   comments: Comment[];
   message: string;
+  /** some of the message came from voice */
+  dictated?: true;
   at: string;
 };
 
@@ -59,6 +62,7 @@ export type ConversationEntry =
       decided: Decided[];
       comments: Comment[];
       message: string;
+      dictated?: true;
     }
   | { from: 'agent'; text: string; revision: number; at: string };
 

@@ -251,6 +251,22 @@ describe('what listen prints', () => {
     expect(text).toContain('--listen');
   });
 
+  test('dictated text says so, in the message and comment headers and in the chat; typed text does not', () => {
+    const root = tempRoot();
+    addComment(root, 'sample', TARGET, 'Spoken.', true);
+    addComment(root, 'sample', TARGET, 'Typed.');
+    const delivery = send(root, 'sample', 'feedback', 'Said aloud.', true);
+    const text = formatDelivery(delivery, 'sample', 'x');
+    expect(text).toContain('## Message (dictated: may contain mishearings)\nSaid aloud.');
+    expect(text).toContain('1. On “Goal › Make the thing faster.” (`#goal > p`) (dictated: may contain mishearings):');
+    expect(text).toContain('2. On “Goal › Make the thing faster.” (`#goal > p`):');
+    expect(readState(root, 'sample').conversation.at(-1)).toMatchObject({ dictated: true });
+    // an empty message isn't dictated, whatever the page said
+    const plain = formatDelivery(send(root, 'sample', 'feedback', 'Typed this.'), 'sample', 'x');
+    expect(plain).toContain('## Message\nTyped this.');
+    expect(mergeDeliveries([delivery, send(root, 'sample', 'feedback', 'And this.')]).dictated).toBe(true);
+  });
+
   test('a Live mocks note carries one version’s passages, before Next', () => {
     const live = mocksPassages(guide, true);
     expect(live).toContain('Live mocks are on');

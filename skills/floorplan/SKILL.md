@@ -17,7 +17,8 @@ the chat. Answering, approving or ending a plan is not that.
 2. Look into the code the plan is about first: every claim in the plan is checked against it.
 3. Write `.floorplan/<name>.html`, then run `floorplan open <name> --listen` as a background task
    if you can (it shows the plan, then exits when the user sends).
-4. Do what `listen` prints, and go back to listening, until it prints `ENDED` or `BUILD`.
+4. Do what `listen` prints, and go back to listening, until it prints `ENDED` or `BUILD`. Text marked
+   `(dictated: …)` was spoken: read it for its meaning, and ask when a word doesn't fit.
 
 If the guide below is a shell error, `floorplan` isn't on the PATH: tell the user to run
 `bun run install-local` in their floorplan checkout.

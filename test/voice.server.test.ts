@@ -1,4 +1,5 @@
-// Voice's routes against a fake whisper-cli (FLOORPLAN_WHISPER): a script that prints text, sleeps or fails.
+// Voice's routes against a fake whisper-cli (FLOORPLAN_WHISPER): a script that prints text (or writes -ojf's JSON),
+// sleeps or fails.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 import { rememberedPort, rememberPort } from '../src/cli/ports.ts';
 import { startServer, type PlannerServer } from '../src/cli/server.ts';
 import { saveSettings } from '../src/cli/settings.ts';
-import { setBaseTimeout, sweepTmp } from '../src/cli/whisper.ts';
+import { setBaseTimeout, setDictionary, sweepTmp } from '../src/cli/whisper.ts';
 import { encodeWav } from '../src/page/voice/recorder.ts';
 import type { Integrations } from '../src/shared/types.ts';
 import { tempRoot } from './helpers.ts';
@@ -27,14 +28,45 @@ const log = join(home, 'whisper.log');
 const models = join(home, 'whisper');
 process.env.FLOORPLAN_WHISPER = cli;
 
+/** What the fake's json mode writes, as whisper-cli's -ojf does: “sue stand” and “doc” doubtful */
+const TOKENS = {
+  transcription: [
+    {
+      text: ' Move the sue stand store into the doc.',
+      tokens: [
+        { text: '[_BEG_]', p: 1 },
+        { text: ' Move', p: 0.98 },
+        { text: ' the', p: 0.99 },
+        { text: ' s', p: 0.31 },
+        { text: 'ue', p: 0.9 },
+        { text: ' stand', p: 0.44 },
+        { text: ' store', p: 0.97 },
+        { text: ' into', p: 0.99 },
+        { text: ' the', p: 0.99 },
+        { text: ' doc', p: 0.41 },
+        { text: '.', p: 0.4 },
+        { text: '[_EOT_]', p: 1 },
+      ],
+    },
+  ],
+};
+
 /** The fake: logs its arguments, then does what MODE says */
-function fakeWhisper(mode: 'text' | 'sleep' | 'fail' | 'slow' | 'hang'): void {
+function fakeWhisper(mode: 'text' | 'json' | 'sleep' | 'fail' | 'slow' | 'hang'): void {
   writeFileSync(
     cli,
     `#!/bin/sh
 echo "start $$" >> "${log}"
 printf '%s\\n' "$@" >> "${log}"
+of=""
+prev=""
+for arg in "$@"; do [ "$prev" = "-of" ] && of="$arg"; prev="$arg"; done
 case "${mode}" in
+  json) printf ' Move the sue stand store into the doc.\n'
+    cat > "$of.json" <<'JSON'
+${JSON.stringify(TOKENS)}
+JSON
+    ;;
   text) printf ' Move the Zustand store.\\n [BLANK_AUDIO]\\n' ;;
   sleep) sleep 0.3; echo " Done." ;;
   slow) sleep 0.3; echo " Slow." ;;
@@ -134,12 +166,53 @@ describe('transcribe', () => {
     const url = await serve();
     const response = await post(url, await clip());
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ text: 'Move the Zustand store.' });
+    // no JSON from this build: the printed text, unmarked
+    expect(await response.json()).toEqual({ text: 'Move the Zustand store.', unsure: [], fixed: [] });
     const args = readFileSync(log, 'utf8');
     expect(args).toContain(`-m\n${join(models, 'ggml-tiny.en.bin')}\n`);
-    expect(args).toContain('-l\nen\n-nt\n-np\n--prompt\nGlossary: Zustand, Čević.\n');
+    expect(args).toContain('-l\nen\n-nt\n-np\n-ojf\n-of\n');
+    expect(args).toContain('--prompt\nGlossary: Zustand, Čević.\n');
     // the clip went once whisper was through with it
     expect(readdirSync(join(models, 'tmp'))).toEqual([]);
+  });
+
+  test('the words Whisper was unsure of come back with the text; the JSON goes with the clip', async () => {
+    fakeWhisper('json');
+    model('ggml-tiny.en.bin', 100);
+    const url = await serve();
+    const response = await post(url, await clip());
+    expect(await response.json()).toEqual({
+      text: 'Move the sue stand store into the doc.',
+      unsure: [
+        { start: 9, end: 18, p: 0.31 },
+        { start: 34, end: 37, p: 0.41 },
+      ],
+      fixed: [],
+    });
+    expect(readdirSync(join(models, 'tmp'))).toEqual([]);
+  });
+
+  test("the reader's rules apply; a single dictionary word's and a thrice-undone one's don't", async () => {
+    fakeWhisper('json');
+    model('ggml-tiny.en.bin', 100);
+    const dict = join(home, 'words');
+    writeFileSync(dict, 'doc\nmove\nstore\n');
+    setDictionary(dict);
+    saveSettings({
+      voiceRules: [
+        { heard: 'sue stand', word: 'Zustand', undone: 0 },
+        { heard: 'doc', word: 'Dock', undone: 0 },
+        { heard: 'store', word: 'Store', undone: 3 },
+      ],
+    });
+    const url = await serve();
+    const body = (await (await post(url, await clip())).json()) as Record<string, unknown>;
+    expect(body).toEqual({
+      text: 'Move the Zustand store into the doc.',
+      unsure: [{ start: 32, end: 35, p: 0.41 }],
+      fixed: [{ start: 9, end: 16, heard: 'sue stand' }],
+    });
+    setDictionary('/usr/share/dict/words');
   });
 
   test('no word list, no prompt', async () => {

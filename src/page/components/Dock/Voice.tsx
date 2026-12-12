@@ -1,7 +1,7 @@
 // Voice in the composer: the mic button with its microphone menu (left of Send, Add or Save), and the row
 // that takes the toolbar's place while a take is on: the timer and the level, or what happened.
-import { Check, ChevronDown, Loader2, Mic, MicOff, RotateCcw, Settings2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Check, ChevronDown, Loader2, Mic, MicOff, Plus, RotateCcw, Settings2, Undo2, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { Button } from '../../../ui/Button.tsx';
 import { IconButton } from '../../../ui/IconButton.tsx';
 import { Kbd } from '../../../ui/Kbd.tsx';
@@ -9,9 +9,17 @@ import { MenuPanel } from '../../../ui/Menu.tsx';
 import { cn } from '../../../ui/cn.ts';
 import { tipAttrs } from '../../../ui/Tip.tsx';
 import { cssPx } from '../../../ui/zoom.ts';
-import { usePlanner, type VoiceTarget } from '../../store.ts';
+import { TextArea } from '../../../ui/TextArea.tsx';
+import { suggestFixes } from '../../../shared/voice.ts';
+import { usePlanner, type VoiceBox, type VoiceMark, type VoiceTarget } from '../../store.ts';
 import {
+  addMarkWord,
+  caretAt,
   dismissVoiceNotice,
+  fixMark,
+  keepMark,
+  openMark,
+  undoFix,
   onLevel,
   openIntegrations,
   pickMic,
@@ -26,13 +34,18 @@ export const useVoiceOn = (target: VoiceTarget): boolean =>
 
 /** VoiceRow has something to show in this mode's toolbar: what's usually there steps aside */
 export const useVoiceRow = (target: VoiceTarget): boolean =>
-  usePlanner((state) => (state.voice.phase === 'idle' ? state.voice.notice !== null : state.voice.target === target));
+  usePlanner((state) =>
+    state.voice.phase === 'idle'
+      ? state.voice.notice !== null || (state.openMark !== null && state.marks?.box === target)
+      : state.voice.target === target,
+  );
 
 /** The row under the box while a take is on, or a notice is up; null otherwise (the toolbar's own content shows). */
 export function VoiceRow({ target }: { target: VoiceTarget }) {
   const voice = usePlanner((state) => state.voice);
   const mine = voice.target === target;
-  if (voice.phase === 'idle') return voice.notice && voice.target !== 'try' ? <Notice /> : null;
+  if (voice.phase === 'idle')
+    return voice.notice && voice.target !== 'try' ? <Notice /> : target !== 'try' ? <MarkRow box={target} /> : null;
   if (!mine) return null;
   if (voice.phase === 'recording') return <Recording />;
   return (
@@ -234,5 +247,141 @@ function MicMenu({ panelRef }: { panelRef: RefObject<HTMLDivElement | null> }) {
         </span>
       </div>
     </MenuPanel>
+  );
+}
+
+// ---- the take's marks ----
+
+const MARK = {
+  unsure: 'underline decoration-risk decoration-wavy decoration-[1.5px] underline-offset-[3px]',
+  fixed: 'rounded-xs bg-[color-mix(in_oklab,var(--add)_var(--tint),transparent)]',
+};
+
+/**
+ * A composer box that shows its last take's marks: a layer behind the (transparent) textarea lays the same text
+ * out the same way, its words invisible but for the marks; the textarea stays the box. Only while there are marks.
+ */
+export function VoiceText({ box, ...props }: { box: VoiceBox } & ComponentProps<typeof TextArea>) {
+  const marks = usePlanner((state) => (state.marks?.box === box ? state.marks.list : null));
+  const open = usePlanner((state) => state.openMark);
+  const layer = useRef<HTMLDivElement>(null);
+  const text = String(props.value ?? '');
+  const follow = (element: HTMLTextAreaElement) => {
+    if (layer.current) layer.current.scrollTop = element.scrollTop;
+  };
+  useLayoutEffect(() => {
+    const element = document.querySelector<HTMLTextAreaElement>(`textarea[name="${props.name}"]`);
+    if (element) follow(element);
+  });
+  const caret = (element: HTMLTextAreaElement) => {
+    if (element.selectionStart === element.selectionEnd) caretAt(box, element.selectionStart);
+  };
+  const parts: { text: string; mark?: VoiceMark }[] = [];
+  if (marks) {
+    let at = 0;
+    for (const mark of marks) {
+      if (mark.end > text.length || mark.start < at) continue;
+      parts.push({ text: text.slice(at, mark.start) }, { text: text.slice(mark.start, mark.end), mark });
+      at = mark.end;
+    }
+    parts.push({ text: text.slice(at) });
+  }
+  return (
+    <div className='relative min-w-0'>
+      {marks && (
+        <div
+          ref={layer}
+          aria-hidden
+          data-part='voice-marks'
+          className='pointer-events-none absolute inset-0 overflow-hidden leading-[1.45] break-words whitespace-pre-wrap text-transparent'
+        >
+          {parts.map((part, index) =>
+            part.mark ? (
+              <span
+                key={index}
+                data-mark={part.mark.id}
+                data-kind={part.mark.kind}
+                className={cn(
+                  MARK[part.mark.kind],
+                  part.mark.id === open &&
+                    (part.mark.kind === 'fixed'
+                      ? 'ring-1 ring-add'
+                      : 'rounded-xs bg-[color-mix(in_oklab,var(--risk)_var(--tint),transparent)]'),
+                )}
+              >
+                {part.text}
+              </span>
+            ) : (
+              <span key={index}>{part.text}</span>
+            ),
+          )}
+          {/* a last empty line still takes its height, as the textarea's does */}
+          {'\u200b'}
+        </div>
+      )}
+      <TextArea
+        {...props}
+        className={cn('relative', props.className)}
+        onScroll={(event) => {
+          follow(event.currentTarget);
+          props.onScroll?.(event);
+        }}
+        onSelect={(event) => {
+          caret(event.currentTarget);
+          props.onSelect?.(event);
+        }}
+        onClick={(event) => {
+          caret(event.currentTarget);
+          props.onClick?.(event);
+        }}
+      />
+    </div>
+  );
+}
+
+/** The open mark's fixes, in the toolbar's place: your word, Keep, Add to my words; for a rule's change, Undo */
+function MarkRow({ box }: { box: VoiceBox }) {
+  const mark = usePlanner((state) =>
+    state.marks?.box === box ? state.marks.list.find((item) => item.id === state.openMark) : undefined,
+  );
+  const text = usePlanner((state) =>
+    box === 'message' ? state.message : box === 'pick' ? (state.pick?.text ?? '') : (state.editing?.text ?? ''),
+  );
+  const words = usePlanner((state) => state.settings.voiceWords);
+  const rules = usePlanner((state) => state.settings.voiceRules);
+  if (!mark) return null;
+  const said = text.slice(mark.start, mark.end);
+  const fixes = mark.kind === 'unsure' ? suggestFixes(said, words, rules) : [];
+  return (
+    <span data-part='mark-row' data-kind={mark.kind} className='flex min-w-0 flex-1 flex-wrap items-center gap-2'>
+      <span className='min-w-0 truncate text-xs text-muted'>
+        <span className='font-medium text-text'>“{said}”</span> ·{' '}
+        {mark.kind === 'fixed'
+          ? `heard “${mark.heard}”, changed by a fix you taught it`
+          : `Whisper was ${Math.round((mark.p ?? 0) * 100)}% sure`}
+      </span>
+      {mark.kind === 'unsure' ? (
+        <>
+          {fixes.map((word) => (
+            <Button key={word} size='xs' variant='primary' data-fix={word} onClick={() => fixMark(mark.id, word)}>
+              {word}
+            </Button>
+          ))}
+          <Button size='xs' data-part='mark-keep' onClick={() => keepMark(mark.id)}>
+            Keep
+          </Button>
+          <Button size='xs' variant='ghost' data-part='mark-add' onClick={() => addMarkWord(mark.id)}>
+            <Plus size={12} /> Add to my words
+          </Button>
+        </>
+      ) : (
+        <Button size='xs' data-part='mark-undo' onClick={() => undoFix(mark.id)}>
+          <Undo2 size={12} /> Undo, it said “{mark.heard}”
+        </Button>
+      )}
+      <IconButton size='sm' label='Close' data-part='mark-close' className='ml-auto' onClick={() => openMark(null)}>
+        <X size={12} />
+      </IconButton>
+    </span>
   );
 }

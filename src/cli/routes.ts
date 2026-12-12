@@ -215,10 +215,16 @@ const ROUTES: Route[] = [
         throw new PlannerError('audio/wav only');
       const wav = await bytes(request, MAX_WAV_BYTES);
       try {
-        const { text, ms, seconds, model } = await transcribe(wav);
-        // durations and sizes only: never the audio or the text
-        record(server.root, 'server', 'voice.transcribe', ms, `${seconds.toFixed(1)} s · ${model}`);
-        return json({ text });
+        const { text, unsure, fixed, ms, seconds, model } = await transcribe(wav);
+        // durations, sizes and counts only: never the audio or the text
+        record(
+          server.root,
+          'server',
+          'voice.transcribe',
+          ms,
+          `${seconds.toFixed(1)} s · ${model} · ${unsure.length} unsure · ${fixed.length} fixed`,
+        );
+        return json({ text, unsure, fixed });
       } catch (error) {
         if (error instanceof WhisperNotReady) return fail(error.message, 409);
         throw error;
@@ -264,8 +270,14 @@ const ROUTES: Route[] = [
     method: 'POST',
     path: 'plans/:name/comments',
     handler: async (server, request, _url, { name }) => {
-      const input = await body<{ target: unknown; text: unknown }>(request);
-      const comment = addComment(server.root, name, parseTarget(input.target), commentText(input.text));
+      const input = await body<{ target: unknown; text: unknown; dictated: unknown }>(request);
+      const comment = addComment(
+        server.root,
+        name,
+        parseTarget(input.target),
+        commentText(input.text),
+        input.dictated === true,
+      );
       server.bump();
       return json(comment);
     },
@@ -274,8 +286,8 @@ const ROUTES: Route[] = [
     method: 'PATCH',
     path: 'plans/:name/comments/:id',
     handler: async (server, request, _url, { name, id }) => {
-      const input = await body<{ text: unknown }>(request);
-      const comment = editComment(server.root, name, id, commentText(input.text));
+      const input = await body<{ text: unknown; dictated: unknown }>(request);
+      const comment = editComment(server.root, name, id, commentText(input.text), input.dictated === true);
       server.bump();
       return json(comment);
     },
@@ -293,10 +305,16 @@ const ROUTES: Route[] = [
     method: 'POST',
     path: 'plans/:name/send',
     handler: async (server, request, _url, { name }) => {
-      const input = await body<{ kind: unknown; message: unknown }>(request);
+      const input = await body<{ kind: unknown; message: unknown; dictated: unknown }>(request);
       const kind = SEND_KINDS.find((known) => known === input.kind);
       if (!kind) throw new PlannerError('kind must be feedback, build or end');
-      const delivery = send(server.root, name, kind, isString(input.message) ? input.message.slice(0, 20000) : '');
+      const delivery = send(
+        server.root,
+        name,
+        kind,
+        isString(input.message) ? input.message.slice(0, 20000) : '',
+        input.dictated === true,
+      );
       server.sent(name);
       return json({ id: delivery.id });
     },

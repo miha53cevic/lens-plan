@@ -134,9 +134,9 @@ function requireOpen(root: string, name: string): void {
   }
 }
 
-export function addComment(root: string, name: string, target: Target, text: string): Comment {
+export function addComment(root: string, name: string, target: Target, text: string, dictated = false): Comment {
   requireOpen(root, name);
-  const comment: Comment = { id: newId(), target, text, at: now() };
+  const comment: Comment = { id: newId(), target, text, at: now(), ...(dictated && { dictated: true as const }) };
   change(root, name, (state) => {
     state.queue.push(comment);
   });
@@ -144,14 +144,16 @@ export function addComment(root: string, name: string, target: Target, text: str
 }
 
 /** A queued comment, rewritten before it's sent. A sent one is the agent's and stays as it was. */
-export function editComment(root: string, name: string, id: string, text: string): Comment {
+/** `dictated`: the rewrite took a take; a comment once dictated stays so */
+export function editComment(root: string, name: string, id: string, text: string, dictated = false): Comment {
   requireOpen(root, name);
   const comment = readState(root, name).queue.find((queued) => queued.id === id);
   if (!comment) throw new PlannerError('no such comment waiting to be sent');
+  const next: Comment = { ...comment, text, ...(dictated && { dictated: true as const }) };
   change(root, name, (state) => {
-    state.queue = state.queue.map((queued) => (queued.id === id ? { ...queued, text } : queued));
+    state.queue = state.queue.map((queued) => (queued.id === id ? next : queued));
   });
-  return { ...comment, text };
+  return next;
 }
 
 export function removeComment(root: string, name: string, id: string): PlanState {
@@ -165,7 +167,7 @@ export function removeComment(root: string, name: string, id: string): PlanState
  * Turns what the page has queued into one delivery for `listen`. Answers go along with every
  * send, so the agent always sees the decisions as they stand.
  */
-export function send(root: string, name: string, kind: SendKind, message: string): Delivery {
+export function send(root: string, name: string, kind: SendKind, message: string, dictated = false): Delivery {
   // ending is always allowed: it's how a built plan is closed for good
   if (kind === 'end') requirePlan(root, name);
   else requireOpen(root, name);
@@ -189,6 +191,7 @@ export function send(root: string, name: string, kind: SendKind, message: string
     defaults: state.defaults,
     comments: state.queue,
     message: text,
+    ...(dictated && text && { dictated: true as const }),
     at: now(),
   };
   change(root, name, (next) => {
@@ -214,6 +217,7 @@ export function send(root: string, name: string, kind: SendKind, message: string
       }),
       comments: state.queue,
       message: text,
+      ...(delivery.dictated && { dictated: true as const }),
     });
   });
   return delivery;

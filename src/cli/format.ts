@@ -34,6 +34,9 @@ const HEADS: Record<Delivery['kind'], string> = {
   end: 'ENDED — the user closed this plan. Stop listening; do not reopen it unless they ask.',
 };
 
+/** Beside a message or comment that came partly from voice: the guide says to read it for its meaning */
+export const DICTATED = '(dictated: may contain mishearings)';
+
 const quote = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 function indent(text: string, by: string): string {
@@ -58,6 +61,7 @@ export function mergeDeliveries(deliveries: Delivery[]): Delivery {
       .map((delivery) => delivery.message.trim())
       .filter(Boolean)
       .join('\n\n'),
+    ...(deliveries.some((delivery) => delivery.dictated && delivery.message.trim()) && { dictated: true as const }),
   };
 }
 
@@ -99,11 +103,16 @@ export function formatDelivery(delivery: Delivery, name: string, file: string, n
     delivery.comments.forEach((comment, index) => {
       const where = comment.target.selector ? ` (\`${comment.target.selector}\`)` : '';
       const quoted = comment.target.quote ? `, quoting “${quote(comment.target.quote)}”` : '';
-      out.push(`${index + 1}. On “${quote(comment.target.label)}”${where}${quoted}:`, indent(comment.text, '   '));
+      const said = comment.dictated ? ` ${DICTATED}` : '';
+      out.push(
+        `${index + 1}. On “${quote(comment.target.label)}”${where}${quoted}${said}:`,
+        indent(comment.text, '   '),
+      );
     });
   }
 
-  if (delivery.message) out.push('', '## Message', delivery.message.trim());
+  if (delivery.message)
+    out.push('', delivery.dictated ? `## Message ${DICTATED}` : '## Message', delivery.message.trim());
   if (note) out.push('', note);
 
   out.push('');

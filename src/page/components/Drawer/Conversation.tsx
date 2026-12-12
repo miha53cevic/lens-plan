@@ -2,10 +2,11 @@
 // comments under their own headers), the agent's replies open prose on the left, a rule above the reply
 // that moved the plan to a new revision; then what the agent is doing now. Comments not sent yet are the
 // dock's tray and the plan's pins, not here.
-import { Clock, Hammer, MessageSquare, Power, SquareCheck } from 'lucide-react';
+import { Clock, Hammer, MessageSquare, Mic, Power, SquareCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CopyCommand } from '../../../ui/CopyCommand.tsx';
 import { Skeleton } from '../../../ui/Skeleton.tsx';
+import { tipAttrs } from '../../../ui/Tip.tsx';
 import { cn } from '../../../ui/cn.ts';
 import { riseIn } from '../../../ui/motion.ts';
 import { isClosed } from '../../../shared/status.ts';
@@ -42,6 +43,18 @@ function Decisions({ entry }: { entry: UserEntry }) {
   );
 }
 
+/** Before text that came partly from voice: the agent is told it may hold a mishearing */
+const Dictated = () => (
+  <span
+    data-part='dictated'
+    aria-label='Dictated'
+    {...tipAttrs('Dictated: the agent reads it knowing it may hold a mishearing')}
+    className='mr-1 inline-flex align-[-1px] text-faint'
+  >
+    <Mic size={12} />
+  </span>
+);
+
 function Comments({ entry }: { entry: UserEntry }) {
   return (
     <div className='flex flex-col gap-2'>
@@ -57,7 +70,10 @@ function Comments({ entry }: { entry: UserEntry }) {
           >
             On “{comment.target.label}”
           </button>
-          <span className='whitespace-pre-wrap'>{comment.text}</span>
+          <span className='whitespace-pre-wrap'>
+            {comment.dictated && <Dictated />}
+            {comment.text}
+          </span>
         </div>
       ))}
     </div>
@@ -80,6 +96,7 @@ function Sent({ entry, queued = false }: { entry: UserEntry; queued?: boolean })
     entry.kind !== 'feedback' && <Action key='action' entry={entry} />,
     entry.message && (
       <div key='message' data-part='sent-message' className='whitespace-pre-wrap'>
+        {entry.dictated && <Dictated />}
         {entry.message}
       </div>
     ),

@@ -1,10 +1,18 @@
 // Voice in the composer: record a take into the open box, have the server's Whisper transcribe it, and put
 // the text in at the caret. It's never sent on its own. The microphone picked is this tab's only.
-import { insertAt } from '../../shared/voice.ts';
+import { cleanWords, insertAt, learnRule, undoRule, type Fixed, type Unsure } from '../../shared/voice.ts';
 import { errorOf } from '../../shared/text.ts';
 import type { Integrations, WhisperStatus } from '../../shared/types.ts';
 import { api, closed, saveSettings, setEditText, setMessage, setPickText } from '../actions.ts';
-import { getState, update, type PageState, type VoiceState, type VoiceTarget } from '../store.ts';
+import {
+  getState,
+  update,
+  type PageState,
+  type VoiceBox,
+  type VoiceMark,
+  type VoiceState,
+  type VoiceTarget,
+} from '../store.ts';
 import { addTiming } from '../timings.ts';
 import { listMics, micError, startRecording, type Recording, type Take } from './recorder.ts';
 
@@ -73,19 +81,19 @@ export const pickMic = (deviceId: string | null): void => setVoice({ deviceId, n
 
 // ---- a take ----
 
-const BOX: Record<Exclude<VoiceTarget, 'try'>, string> = { message: 'message', pick: 'pick-text', edit: 'edit-text' };
+const BOX: Record<VoiceBox, string> = { message: 'message', pick: 'pick-text', edit: 'edit-text' };
 
-function targetNow(state: PageState): Exclude<VoiceTarget, 'try'> {
+function targetNow(state: PageState): VoiceBox {
   return state.editing ? 'edit' : state.pick ? 'pick' : 'message';
 }
 
-function textOf(state: PageState, target: Exclude<VoiceTarget, 'try'>): string {
+function textOf(state: PageState, target: VoiceBox): string {
   if (target === 'edit') return state.editing?.text ?? '';
   if (target === 'pick') return state.pick?.text ?? '';
   return state.message;
 }
 
-function setTextOf(target: Exclude<VoiceTarget, 'try'>, text: string): void {
+function setTextOf(target: VoiceBox, text: string): void {
   if (target === 'edit') setEditText(text);
   else if (target === 'pick') setPickText(text);
   else setMessage(text);
@@ -122,6 +130,8 @@ export async function startVoice(asked?: VoiceTarget): Promise<void> {
     }
   }
   lastTake = null;
+  // a new take: the last one's marks are done with
+  update({ marks: null, openMark: null });
   setVoice({ phase: 'starting', target, caret, deviceId, notice });
   const askedAt = performance.now();
   const mine = ++generation;
@@ -195,7 +205,11 @@ async function transcribe(take: Take, after: string | null): Promise<void> {
       return;
     }
     if (!response.ok) throw new Error(await errorOf(response));
-    const { text } = (await response.json()) as { text: string };
+    const {
+      text,
+      unsure = [],
+      fixed = [],
+    } = (await response.json()) as { text: string; unsure?: Unsure[]; fixed?: Fixed[] };
     if (mine !== generation) return;
     lastTake = null;
     if (!text) {
@@ -203,11 +217,17 @@ async function transcribe(take: Take, after: string | null): Promise<void> {
       return;
     }
     if (getState().voice.target === 'try') {
-      update({ tryResult: { text, ms: performance.now() - sent } });
+      update({
+        tryResult: {
+          text,
+          ms: performance.now() - sent,
+          unsure: unsure.map((mark) => text.slice(mark.start, mark.end)),
+        },
+      });
       setVoice({ phase: 'idle', notice: null });
       return;
     }
-    const moved = insertTranscript(text);
+    const moved = insertTranscript(text, unsure, fixed);
     setVoice({
       phase: 'idle',
       notice: moved
@@ -243,17 +263,28 @@ export function cancelVoice(): void {
 export const dismissVoiceNotice = (): void => setVoice({ notice: null });
 
 /** Into the box it was for, at its caret; that box gone, at the end of the message. Whether it moved. */
-function insertTranscript(transcript: string): boolean {
+function insertTranscript(transcript: string, unsure: Unsure[], fixed: Fixed[]): boolean {
   const state = getState();
   let { caret } = state.voice;
-  let target = state.voice.target as Exclude<VoiceTarget, 'try'>;
+  let target = state.voice.target as VoiceBox;
   const gone = (target === 'pick' && !state.pick) || (target === 'edit' && !state.editing);
   if (gone) {
     target = 'message';
     caret = state.message.length;
   }
-  const { text, caret: at } = insertAt(textOf(state, target), caret, transcript);
+  const { text, caret: at, start } = insertAt(textOf(state, target), caret, transcript);
   setTextOf(target, text);
+  const list: VoiceMark[] = [
+    ...unsure.map((mark) => ({ kind: 'unsure' as const, start: mark.start, end: mark.end, p: mark.p })),
+    ...fixed.map((mark) => ({ kind: 'fixed' as const, start: mark.start, end: mark.end, heard: mark.heard })),
+  ]
+    .sort((a, b) => a.start - b.start)
+    .map((mark) => ({ ...mark, id: ++markIds, start: mark.start + start, end: mark.end + start }));
+  update((now) => ({
+    marks: list.length ? { box: target, list } : null,
+    openMark: null,
+    dictated: { ...now.dictated, [target]: true },
+  }));
   // the box is the one on screen again once the message mode is back
   requestAnimationFrame(() => {
     const box = document.querySelector<HTMLTextAreaElement>(`[name=${BOX[target]}]`);
@@ -262,4 +293,81 @@ function insertTranscript(transcript: string): boolean {
     box.setSelectionRange(at, at);
   });
   return gone;
+}
+
+// ---- the take's marks: what Whisper wasn't sure of, and what a rule changed ----
+
+let markIds = 0;
+
+const markOf = (id: number): VoiceMark | undefined => getState().marks?.list.find((mark) => mark.id === id);
+
+/** A click or the caret in a marked word: its fixes show in the toolbar; null closes them */
+export const openMark = (id: number | null): void => {
+  if (getState().openMark !== id) update({ openMark: id });
+};
+
+/** The caret moved in a box: inside a mark opens it, outside closes the one open */
+export function caretAt(box: VoiceBox, at: number): void {
+  const { marks } = getState();
+  if (marks?.box !== box) return;
+  openMark(marks.list.find((mark) => at >= mark.start && at <= mark.end)?.id ?? null);
+}
+
+function dropMark(id: number): void {
+  update((state) => {
+    if (!state.marks) return {};
+    const list = state.marks.list.filter((mark) => mark.id !== id);
+    return { marks: list.length ? { ...state.marks, list } : null, openMark: null };
+  });
+}
+
+/** The marked words replaced by `word` in its box, the cursor after it */
+function replaceMark(mark: VoiceMark, word: string): void {
+  const { marks } = getState();
+  if (!marks) return;
+  const box = marks.box;
+  const before = textOf(getState(), box);
+  dropMark(mark.id);
+  setTextOf(box, before.slice(0, mark.start) + word + before.slice(mark.end));
+  const at = mark.start + word.length;
+  requestAnimationFrame(() => {
+    const element = document.querySelector<HTMLTextAreaElement>(`[name=${BOX[box]}]`);
+    element?.focus();
+    element?.setSelectionRange(at, at);
+  });
+}
+
+/** The marked text, as it stands in its box */
+export function markText(mark: VoiceMark): string {
+  const { marks } = getState();
+  return marks ? textOf(getState(), marks.box).slice(mark.start, mark.end) : '';
+}
+
+/** A fix picked: in the text, and learned, so the next take has it already */
+export function fixMark(id: number, word: string): void {
+  const mark = markOf(id);
+  if (!mark) return;
+  const heard = markText(mark);
+  replaceMark(mark, word);
+  void saveSettings({ voiceRules: learnRule(getState().settings.voiceRules, heard, word) });
+}
+
+/** It was right */
+export const keepMark = (id: number): void => dropMark(id);
+
+/** It was right, and Whisper should know it: into the word list */
+export function addMarkWord(id: number): void {
+  const mark = markOf(id);
+  if (!mark) return;
+  const word = markText(mark);
+  dropMark(id);
+  void saveSettings({ voiceWords: cleanWords([...getState().settings.voiceWords, word]) });
+}
+
+/** A rule's change taken back: what Whisper wrote, and the rule counts one more undo */
+export function undoFix(id: number): void {
+  const mark = markOf(id);
+  if (!mark?.heard) return;
+  replaceMark(mark, mark.heard);
+  void saveSettings({ voiceRules: undoRule(getState().settings.voiceRules, mark.heard) });
 }

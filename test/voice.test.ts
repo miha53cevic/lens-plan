@@ -3,6 +3,14 @@ import { checkWav } from '../src/cli/whisper.ts';
 import { encodeWav, hasSpeech } from '../src/page/voice/recorder.ts';
 import { parseSettings } from '../src/shared/settings.ts';
 import {
+  applyRules,
+  cleanRules,
+  learnRule,
+  segmentsOf,
+  shiftSpans,
+  suggestFixes,
+  transcriptOf,
+  undoRule,
   buildPrompt,
   cleanTranscript,
   cleanWords,
@@ -74,11 +82,11 @@ describe("Whisper's output", () => {
 
 describe('inserting at the caret', () => {
   test('spaces where words would touch, none before punctuation or at the edges', () => {
-    expect(insertAt('', 0, 'Hello.')).toEqual({ text: 'Hello.', caret: 6 });
-    expect(insertAt('Fix this', 8, 'now.')).toEqual({ text: 'Fix this now.', caret: 13 });
-    expect(insertAt('Fix this.', 8, 'now')).toEqual({ text: 'Fix this now.', caret: 12 });
-    expect(insertAt('a b', 1, 'x')).toEqual({ text: 'a x b', caret: 3 });
-    expect(insertAt('end ', 99, 'x')).toEqual({ text: 'end x', caret: 5 });
+    expect(insertAt('', 0, 'Hello.')).toEqual({ text: 'Hello.', caret: 6, start: 0 });
+    expect(insertAt('Fix this', 8, 'now.')).toEqual({ text: 'Fix this now.', caret: 13, start: 9 });
+    expect(insertAt('Fix this.', 8, 'now')).toEqual({ text: 'Fix this now.', caret: 12, start: 9 });
+    expect(insertAt('a b', 1, 'x')).toEqual({ text: 'a x b', caret: 3, start: 2 });
+    expect(insertAt('end ', 99, 'x')).toEqual({ text: 'end x', caret: 5, start: 4 });
   });
 });
 
@@ -100,5 +108,138 @@ describe('the WAV', () => {
     expect(hasSpeech(quiet)).toBe(false);
     quiet.fill(0.2, 8000, 8600);
     expect(hasSpeech(quiet)).toBe(true);
+  });
+});
+
+const tokens = (...pairs: [string, number][]) => pairs.map(([text, p]) => ({ text, p }));
+const seg = (...pairs: [string, number][]) => ({
+  text: pairs
+    .map(([text]) => text)
+    .filter((text) => !text.startsWith('[_'))
+    .join(''),
+  tokens: tokens(...pairs),
+});
+const spans = (t: { text: string; unsure: { start: number; end: number }[] }) =>
+  t.unsure.map((mark) => t.text.slice(mark.start, mark.end));
+
+describe('what Whisper was unsure of', () => {
+  test("a word's p is its weakest piece; short common words and punctuation are never marked", () => {
+    const t = transcriptOf(
+      [
+        seg(
+          ['[_BEG_]', 1],
+          [' The', 0.2],
+          [' s', 0.3],
+          ['ue', 0.9],
+          [' store', 0.95],
+          [',', 0.1],
+          [' ok', 0.6],
+          ['[_EOT_]', 1],
+        ),
+      ],
+      5,
+    );
+    expect(t.text).toBe('The sue store, ok');
+    expect(t.unsure).toEqual([{ start: 4, end: 7, p: 0.3 }]);
+  });
+
+  test('neighbours merge up to three words; a word between them breaks the run', () => {
+    const low = (word: string): [string, number] => [` ${word}`, 0.2];
+    const t = transcriptOf([seg(low('one'), low('two'), low('three'), low('four'), [' mid', 0.9], low('five'))], 5);
+    expect(spans(t)).toEqual(['one two three', 'four', 'five']);
+  });
+
+  test('non-speech marks go and offsets still fit; a segment whose tokens do not spell it goes in unmarked', () => {
+    const t = transcriptOf(
+      [
+        seg([' [BLANK', 0.1], ['_AUDIO]', 0.1], [' Hello', 0.3]),
+        { text: ' Čević is here.', tokens: tokens([' \ufffd', 0.1], ['evi\u0107 is here.', 0.1]) },
+      ],
+      5,
+    );
+    expect(t.text).toBe('Hello Čević is here.');
+    expect(spans(t)).toEqual(['Hello']);
+  });
+
+  test("a short clip of only a stock phrase is nothing; segmentsOf takes -ojf's shape only", () => {
+    expect(transcriptOf([seg([' Thank', 0.9], [' you.', 0.9])], 1)).toEqual({ text: '', unsure: [] });
+    expect(segmentsOf({ transcription: [{ text: ' Hi', tokens: [{ text: ' Hi', p: 0.5 }, { id: 3 }] }] })).toEqual([
+      { text: ' Hi', tokens: [{ text: ' Hi', p: 0.5 }] },
+    ]);
+    expect(segmentsOf({ result: {} })).toBeNull();
+    expect(segmentsOf({ transcription: [{ tokens: [] }] })).toBeNull();
+  });
+});
+
+describe('fixes', () => {
+  const words = ['Zustand', 'Dock', 'listPlans', 'floorplan'];
+  test('your words that are spelled or sound nearly the same, best first; a rule for it first of all', () => {
+    expect(suggestFixes('sue stand', words, [])).toEqual(['Zustand']);
+    expect(suggestFixes('doc', words, [])).toEqual(['Dock']);
+    expect(suggestFixes('list plans', words, [])).toEqual(['listPlans']);
+    expect(suggestFixes('floor plan', words, [])).toEqual(['floorplan']);
+    expect(suggestFixes('store', words, [])).toEqual([]);
+    expect(suggestFixes('Doc', words, [{ heard: 'doc', word: 'Docker', undone: 5 }])).toEqual(['Docker', 'Dock']);
+    // the word itself is no fix
+    expect(suggestFixes('Dock', words, [])).toEqual([]);
+  });
+
+  test('rules: whole words, ignoring case and accents, the longest first; a doubtful mark they replace goes', () => {
+    const dict = new Set(['doc', 'for']);
+    const t = applyRules(
+      {
+        text: 'Sue  Stand and sue stand in the doc, for café.',
+        unsure: [
+          { start: 32, end: 35, p: 0.4 },
+          { start: 0, end: 10, p: 0.2 },
+        ],
+      },
+      [
+        { heard: 'sue stand', word: 'Zustand', undone: 0 },
+        { heard: 'doc', word: 'Dock', undone: 0 },
+        { heard: 'for', word: 'four', undone: 0 },
+        { heard: 'cafe', word: 'Café', undone: 0 },
+        { heard: 'stand', word: 'Stand!', undone: 0 },
+      ],
+      (word) => dict.has(word),
+    );
+    expect(t.text).toBe('Zustand and Zustand in the doc, for Café.');
+    expect(t.fixed.map((mark) => [t.text.slice(mark.start, mark.end), mark.heard])).toEqual([
+      ['Zustand', 'Sue  Stand'],
+      ['Zustand', 'sue stand'],
+      ['Café', 'café'],
+    ]);
+    expect(spans(t)).toEqual(['doc']);
+  });
+
+  test('rules as saved; learning replaces one for the same heard and puts it first; undo counts', () => {
+    expect(
+      cleanRules([
+        { heard: ' sue  stand ', word: 'Zustand', undone: 1.5 },
+        { heard: 'Sue Stand', word: 'Other' },
+        { heard: 'same', word: 'same' },
+        { heard: 'x'.repeat(61), word: 'y' },
+        'junk',
+      ]),
+    ).toEqual([{ heard: 'sue stand', word: 'Zustand', undone: 0 }]);
+    const rules = learnRule([{ heard: 'doc', word: 'Dock', undone: 2 }], 'sue stand', 'Zustand');
+    expect(learnRule(rules, 'Doc', 'Docker')).toEqual([
+      { heard: 'Doc', word: 'Docker', undone: 0 },
+      { heard: 'sue stand', word: 'Zustand', undone: 0 },
+    ]);
+    expect(undoRule(rules, 'Sue Stand')[0]).toEqual({ heard: 'sue stand', word: 'Zustand', undone: 1 });
+  });
+
+  test('marks move with an edit before them, stay for one after, and go with one through them', () => {
+    const marks = [
+      { start: 4, end: 7 },
+      { start: 12, end: 15 },
+    ];
+    expect(shiftSpans(marks, 'The sue and the doc', 'Oh, The sue and the doc')).toEqual([
+      { start: 8, end: 11 },
+      { start: 16, end: 19 },
+    ]);
+    expect(shiftSpans(marks, 'The sue and the doc', 'The sue and the doc!')).toEqual(marks);
+    expect(shiftSpans(marks, 'The sue and the doc', 'The sur and the doc')).toEqual([{ start: 12, end: 15 }]);
   });
 });

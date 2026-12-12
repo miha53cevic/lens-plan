@@ -359,6 +359,7 @@ describe('the API', () => {
       updateCheck: true,
       dockFolded: false,
       voiceWords: [],
+      voiceRules: [],
       whisperModel: null,
     });
     expect((await fetch(`${url}/api/settings`, { method: 'POST', body: '{}' })).status).toBe(403);

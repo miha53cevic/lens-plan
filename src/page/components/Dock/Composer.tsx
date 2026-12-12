@@ -7,7 +7,6 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'rea
 import { Button } from '../../../ui/Button.tsx';
 import { IconButton } from '../../../ui/IconButton.tsx';
 import { Roll } from '../../../ui/Roll.tsx';
-import { TextArea } from '../../../ui/TextArea.tsx';
 import { cn } from '../../../ui/cn.ts';
 import { morphHeight, popIn, riseIn } from '../../../ui/motion.ts';
 import { tipAttrs } from '../../../ui/Tip.tsx';
@@ -29,7 +28,7 @@ import {
 import { useAgent } from '../../hooks/useAgent.ts';
 import { usePlanner } from '../../store.ts';
 import { CommentList } from './CommentTray.tsx';
-import { MicButton, useVoiceOn, useVoiceRow, VoiceRow } from './Voice.tsx';
+import { MicButton, useVoiceOn, useVoiceRow, VoiceRow, VoiceText } from './Voice.tsx';
 import { getState } from '../../store.ts';
 
 /** The card: the list (when unfolded) and the mode's own part share its border and shadow, and while the agent works a
@@ -115,7 +114,8 @@ function EditMode() {
         <span className='font-medium text-text'>Editing comment {at + 1}</span>
         <span className='text-muted'> on “{comment?.target.label}”</span>
       </ModeTitle>
-      <TextArea
+      <VoiceText
+        box='edit'
         name='edit-text'
         rows={2}
         bare
@@ -157,7 +157,8 @@ function PickMode() {
           {pick.target.quote}
         </blockquote>
       )}
-      <TextArea
+      <VoiceText
+        box='pick'
         name='pick-text'
         rows={2}
         bare
@@ -203,7 +204,8 @@ function MessageMode() {
   const voiceRow = useVoiceRow('message');
   return (
     <div ref={riseIn} className={PAD}>
-      <TextArea
+      <VoiceText
+        box='message'
         name='message'
         rows={2}
         bare

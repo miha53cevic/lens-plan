@@ -17,6 +17,20 @@ export type DrawerTab = 'chat' | 'decisions';
 
 /** Which of the composer's boxes a take goes into; try: Integrations' Try it, which only shows it */
 export type VoiceTarget = 'message' | 'pick' | 'edit' | 'try';
+/** A composer box a take goes into */
+export type VoiceBox = Exclude<VoiceTarget, 'try'>;
+/**
+ * A span of the last take in its box: a word Whisper wasn't sure of (`p`), or one a learned rule changed
+ * (`heard`: what it wrote there). Offsets into the box's text; they move with edits, and go with an edit through them.
+ */
+export type VoiceMark = {
+  id: number;
+  start: number;
+  end: number;
+  kind: 'unsure' | 'fixed';
+  p?: number;
+  heard?: string;
+};
 export type VoiceState = {
   /** starting: waiting for the mic (the browser's prompt) · recording · transcribing: Whisper has it */
   phase: 'idle' | 'starting' | 'recording' | 'transcribing';
@@ -71,7 +85,13 @@ export type PageState = {
   /** ⋯ → Integrations… is open */
   integrationsOpen: boolean;
   /** Try it's last transcript, and how long it took from stop to text */
-  tryResult: { text: string; ms: number } | null;
+  tryResult: { text: string; ms: number; unsure: string[] } | null;
+  /** The last take's marks, in the box it went into; null once sent, closed or a new take starts */
+  marks: { box: VoiceBox; list: VoiceMark[] } | null;
+  /** The mark whose fixes show in the toolbar */
+  openMark: number | null;
+  /** The boxes a take went into since they were last sent or closed: they go with `dictated: true` */
+  dictated: Partial<Record<VoiceBox, true>>;
   /** The queued comment being rewritten, and its text so far */
   editing: { id: string; text: string } | null;
   /** The drawer's side: shown when it's open (settings.railOpen), and the one it opens on */
@@ -130,6 +150,9 @@ export const initialState = (settings: Settings = DEFAULT_SETTINGS): PageState =
   whisper: null,
   integrationsOpen: false,
   tryResult: null,
+  marks: null,
+  openMark: null,
+  dictated: {},
   editing: null,
   drawerTab: 'chat',
   unseenReplies: 0,

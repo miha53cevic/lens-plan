@@ -15,6 +15,7 @@ import {
 } from '../ui/motion.ts';
 import { cssPx } from '../ui/zoom.ts';
 import { changedAnswers, hasAnswer } from '../shared/answers.ts';
+import { shiftSpans } from '../shared/voice.ts';
 import { DEFAULT_SETTINGS, clampDrawerWidth, steppedZoom, type Settings } from '../shared/settings.ts';
 import { isClosed } from '../shared/status.ts';
 import { errorOf } from '../shared/text.ts';
@@ -32,7 +33,7 @@ import type {
   Stamp,
   ToSdk,
 } from '../shared/types.ts';
-import { getState, update, type DrawerTab, type PageState } from './store.ts';
+import { getState, update, type DrawerTab, type PageState, type VoiceBox } from './store.ts';
 import { addTiming, frameReady as timeFrameReady, timeLoad } from './timings.ts';
 
 const enc = encodeURIComponent;
@@ -192,6 +193,9 @@ export function openPlan(name: string): void {
     pick: null,
     editing: null,
     message: '',
+    marks: null,
+    openMark: null,
+    dictated: {},
     drawerTab: 'chat',
     changes: null,
     decisionsRead: false,
@@ -292,7 +296,7 @@ export async function onFrameMessage(event: MessageEvent<FromSdk>): Promise<void
   } else if (message.type === 'pick' && !readOnly) {
     // an edit under way is saved first, so nothing typed is lost; then the composer takes the new comment
     if (getState().editing) await saveEdit();
-    update({ pick: { target: message.target, text: '' } });
+    update((state) => ({ pick: { target: message.target, text: '' }, ...dropTake(state, 'pick') }));
     focusComposer('pick-text');
   } else if (message.type === 'comment-edit' && !readOnly) {
     // a pin clicked: its comment in the composer, its row shown; an edit in progress is kept first, as a pick does
@@ -387,24 +391,31 @@ export async function setAnswer(id: string, answer: Answer | undefined): Promise
 export function startEdit(id: string): void {
   const comment = getState().view?.state.queue.find((queued) => queued.id === id);
   if (!comment) return;
-  update({ editing: { id, text: comment.text }, pick: null });
+  update((state) => ({
+    editing: { id, text: comment.text },
+    pick: null,
+    ...dropTake(state, 'edit', 'pick'),
+  }));
   focusComposer('edit-text');
 }
 
 export const setEditText = (text: string): void => {
   const { editing } = getState();
-  if (editing) update({ editing: { ...editing, text } });
+  if (editing) update({ editing: { ...editing, text }, ...shiftMarks('edit', editing.text, text) });
 };
 
-export const cancelEdit = (): void => update({ editing: null });
+export const cancelEdit = (): void => update((state) => ({ editing: null, ...dropTake(state, 'edit') }));
 
 export async function saveEdit(): Promise<void> {
   const { view, editing } = getState();
   if (!view || !editing) return;
   if (!editing.text.trim()) return removeComment(editing.id);
   await guard(async () => {
-    await api('PATCH', `${planPath(view.name)}/comments/${enc(editing.id)}`, { text: editing.text.trim() });
-    update({ editing: null });
+    await api('PATCH', `${planPath(view.name)}/comments/${enc(editing.id)}`, {
+      text: editing.text.trim(),
+      dictated: getState().dictated.edit === true,
+    });
+    update((state) => ({ editing: null, ...dropTake(state, 'edit') }));
     await refresh();
   });
 }
@@ -500,18 +511,40 @@ export const setTrayOpen = (trayOpen: boolean): void => update({ trayOpen });
 
 export function setPickText(text: string): void {
   const { pick } = getState();
-  if (pick) update({ pick: { ...pick, text } });
+  if (pick) update({ pick: { ...pick, text }, ...shiftMarks('pick', pick.text, text) });
 }
 
-export const cancelPick = (): void => update({ pick: null });
+export const cancelPick = (): void => update((state) => ({ pick: null, ...dropTake(state, 'pick') }));
+
+/** Typing in a box with a take's marks: the marks after the edit move, one it went through goes */
+function shiftMarks(box: VoiceBox, before: string, after: string): Partial<PageState> {
+  const { marks, openMark } = getState();
+  if (marks?.box !== box || before === after) return {};
+  const list = shiftSpans(marks.list, before, after);
+  return {
+    marks: list.length ? { box, list } : null,
+    openMark: list.some((mark) => mark.id === openMark) ? openMark : null,
+  };
+}
+
+/** Boxes sent, added or closed: their take's marks and their dictated flags go */
+export function dropTake(state: PageState, ...boxes: VoiceBox[]): Partial<PageState> {
+  const dictated = { ...state.dictated };
+  for (const box of boxes) delete dictated[box];
+  return state.marks && boxes.includes(state.marks.box) ? { marks: null, openMark: null, dictated } : { dictated };
+}
 
 export async function addComment(): Promise<void> {
   const { view, pick } = getState();
   if (!view || !pick || !pick.text.trim()) return;
   const name = view.name;
   await guard(async () => {
-    await api<Comment>('POST', `${planPath(name)}/comments`, { target: pick.target, text: pick.text.trim() });
-    update({ pick: null });
+    await api<Comment>('POST', `${planPath(name)}/comments`, {
+      target: pick.target,
+      text: pick.text.trim(),
+      dictated: getState().dictated.pick === true,
+    });
+    update((state) => ({ pick: null, ...dropTake(state, 'pick') }));
     await refresh();
   });
 }
@@ -535,7 +568,8 @@ export async function removeComment(id: string): Promise<void> {
   });
 }
 
-export const setMessage = (message: string): void => update({ message });
+export const setMessage = (message: string): void =>
+  update({ message, ...shiftMarks('message', getState().message, message) });
 
 /** What Send feedback would send: nothing when there's no comment, answer or message. */
 export function hasFeedback({ view, message, decisions, answers }: PageState): boolean {
@@ -572,8 +606,8 @@ export async function send(kind: SendKind): Promise<void> {
     document.querySelector('[data-part="send"] svg'),
   );
   const sent = await guard(async () => {
-    await api('POST', `${planPath(view.name)}/send`, { kind, message });
-    update({ message: '', pick: null });
+    await api('POST', `${planPath(view.name)}/send`, { kind, message, dictated: getState().dictated.message === true });
+    update((state) => ({ message: '', pick: null, ...dropTake(state, 'message', 'pick') }));
     await refresh();
   });
   update({ busy: false });

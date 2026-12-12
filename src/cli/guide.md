@@ -28,6 +28,9 @@ approvals and "looks good" are not `BUILD`.
 If `listen` is killed, run it again: nothing sent is lost. One listen holds a plan: a new one takes
 it over, and the older prints `STOPPED` and exits.
 
+A message or comment marked `(dictated: may contain mishearings)` was spoken: read it for its
+meaning, and ask when a word doesn't fit rather than building on it.
+
 ## Writing the plan
 
 - Plain HTML, self-contained. Start from:
