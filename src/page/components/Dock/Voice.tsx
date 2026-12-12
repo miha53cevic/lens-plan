@@ -1,5 +1,5 @@
 // Voice in the composer: the mic button with its microphone menu (left of Send, Add or Save), and the row
-// that takes the toolbar's place while a take is on: the timer, the level and the device, or what happened.
+// that takes the toolbar's place while a take is on: the timer and the level, or what happened.
 import { Check, ChevronDown, Loader2, Mic, MicOff, RotateCcw, Settings2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button } from '../../../ui/Button.tsx';
@@ -70,11 +70,6 @@ export function Notice() {
 
 function Recording() {
   const startedAt = usePlanner((state) => state.voice.startedAt);
-  const device = usePlanner((state) => {
-    const { deviceId } = state.voice;
-    if (!deviceId) return state.defaultMic || 'System default';
-    return state.mics.find((mic) => mic.id === deviceId)?.label || 'Microphone';
-  });
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250);
@@ -90,7 +85,6 @@ function Recording() {
         {time}
       </span>
       <Meter />
-      <span className='min-w-0 truncate text-xs text-muted'>{device}</span>
       <span className='ml-auto flex-none text-2xs text-faint'>
         <Kbd combo='↵' size='sm' /> done · <Kbd combo='Esc' size='sm' /> discard
       </span>

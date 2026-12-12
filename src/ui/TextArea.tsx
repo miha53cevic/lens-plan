@@ -17,6 +17,8 @@ export function TextArea({ bare, className, value, ...props }: TextAreaProps) {
     const element = ref.current;
     if (!element) return;
     element.style.height = 'auto';
+    // not laid out yet (in a dialog that opens after it mounts): its rows hold until the next measure
+    if (!element.checkVisibility()) return;
     const border = element.offsetHeight - element.clientHeight;
     element.style.height = element.scrollHeight + border + 'px';
   }, [value]);

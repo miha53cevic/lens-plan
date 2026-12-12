@@ -591,6 +591,22 @@ describe('keys, as lens has them', () => {
     await until(() => settings().dockFolded === false, 'saved unfolded');
   });
 
+  test('Esc lets go of the button clicked last, so it isn’t ringed; inside a menu the menu keeps its own Esc', async () => {
+    const comment = must('[data-part=comment-toggle]');
+    comment.focus();
+    expect(document.activeElement).toBe(comment);
+    await key('body', 'Escape');
+    expect(document.activeElement).not.toBe(comment);
+    await click('[data-part=comment-toggle]');
+
+    const item = must('#show-keys');
+    item.closest<HTMLElement>('[popover]')!.showPopover?.();
+    item.focus();
+    await key('body', 'Escape');
+    expect(document.activeElement).toBe(item);
+    item.closest<HTMLElement>('[popover]')!.hidePopover?.();
+  });
+
   test('tooltips only where the look doesn’t say: Chat and Decisions have theirs, Comment and the menu’s switches none', async () => {
     const chat = must('[data-part=drawer-toggle][data-side=chat]');
     expect(chat.dataset.tip).toBe('Chat');

@@ -84,7 +84,13 @@ export function onKeyDown(event: KeyboardEvent): void {
     if (typing && (event.target as HTMLElement).getAttribute('name') === 'message') {
       if (getState().unseenReplies > 0) foldPeek(dismissPeek);
       else (event.target as HTMLElement).blur();
-    } else if (!typing) runKey('Escape', false);
+    } else if (!typing) {
+      // as the other shortcuts: the button clicked last lets go, or Chromium rings it now (a menu's own Esc hands focus
+      // back to its trigger, so focus inside a popover stays)
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && !focused.closest('[popover]')) focused.blur();
+      runKey('Escape', false);
+    }
     return;
   }
   if (typing || !PAGE_KEYS.includes(event.key)) return;

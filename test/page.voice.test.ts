@@ -164,6 +164,12 @@ describe('voice', () => {
     expect(message().value).toBe('');
     await click('[data-part=integrations-done]');
     await until(() => mic().dataset.state === 'ready', 'the mic ready');
+
+    // opened again, set up: the words box mounts before the dialog shows, and isn't measured at 0px (it couldn't be clicked)
+    await click('#integrations');
+    await until(() => $('#voice-words'), 'the words box');
+    expect(must('#voice-words').style.height).not.toBe('0px');
+    await click('[data-part=integrations-done]');
   });
 
   test('a take goes into the message at the caret when Enter stops it, with the words as the prompt; nothing is sent', async () => {
@@ -210,7 +216,8 @@ describe('voice', () => {
     await click(mic());
     await until(() => mic().dataset.state === 'recording', 'recording');
     expect((asked.at(-1)!.audio as MediaTrackConstraints).deviceId).toEqual({ exact: 'airpods' });
-    expect(must('[data-part=voice-row]').textContent).toContain('AirPods Pro');
+    // the row doesn't name the mic: the menu does
+    expect(must('[data-part=voice-row]').textContent).not.toContain('AirPods Pro');
     await press('Escape');
     expect(readFileSync(join(planner.home, 'settings.json'), 'utf8')).not.toContain('airpods');
 
