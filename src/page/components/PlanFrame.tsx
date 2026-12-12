@@ -66,7 +66,10 @@ export function PlanFrame() {
   const current = useRef<HTMLIFrameElement>(null);
   const [, settled] = useState(0);
 
-  const src = view ? `/plan/${encodeURIComponent(view.name)}.html?rev=${view.state.revision}` : null;
+  // a rebuilt asset is a new frame too, with no new revision: the HTML, and so the changed-since marks, are the same
+  const src = view
+    ? `/plan/${encodeURIComponent(view.name)}.html?rev=${view.state.revision}&assets=${view.assets}`
+    : null;
   const key = view ? `${view.name}@${src}` : null;
   // for the timings: from when the frame goes in to its SDK's ready
   useEffect(() => {

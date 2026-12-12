@@ -106,6 +106,8 @@ export type PlanView = {
   state: PlanState;
   /** an agent is waiting in `listen` on this plan right now */
   listening: boolean;
+  /** the newest mtime (ms) in its `<name>.assets/`, 0 without one: a change reloads the frame (store.ts assetsStamp) */
+  assets: number;
 };
 
 /** `GET /api/stamp[?since=<stamp>]`: changes whenever anything the page shows does; `since` holds it until then. */

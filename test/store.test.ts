@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { appendFileSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatDelivery, liveMocksNote, mergeDeliveries } from '../src/cli/format.ts';
 import { mocksPassages } from '../src/cli/guideText.ts';
@@ -7,6 +7,7 @@ import guide from '../src/cli/guide.md' with { type: 'text' };
 import { checkName, inside, planArg, PlannerError } from '../src/cli/paths.ts';
 import {
   addComment,
+  assetsStamp,
   editComment,
   ensurePlansDir,
   listPlans,
@@ -53,6 +54,20 @@ describe('names and paths', () => {
     expect(inside('/a/b', '../c')).toBeNull();
     expect(inside('/a/b', 'x/../../c')).toBeNull();
     expect(inside('/a/b', 'c\0.png')).toBeNull();
+  });
+});
+
+describe('assets', () => {
+  test("a plan's assets stamp is its newest file's mtime, nested ones too; 0 without the folder", () => {
+    const root = tempRoot();
+    expect(assetsStamp(root, 'sample')).toBe(0);
+    const assets = join(root, '.floorplan', 'sample.assets');
+    mkdirSync(join(assets, 'img'), { recursive: true });
+    writeFileSync(join(assets, 'mock.js'), '');
+    writeFileSync(join(assets, 'img', 'logo.svg'), '');
+    utimesSync(join(assets, 'mock.js'), 1_000, 1_000);
+    utimesSync(join(assets, 'img', 'logo.svg'), 2_000, 2_000);
+    expect(assetsStamp(root, 'sample')).toBe(2_000_000);
   });
 });
 

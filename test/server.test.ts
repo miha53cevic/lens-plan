@@ -164,6 +164,43 @@ describe('the API', () => {
     expect(next).not.toBe(before);
   });
 
+  test("a change to a plan's assets wakes held stamps and moves its view's assets, with no new revision", async () => {
+    const { root, url } = await serve();
+    mkdirSync(join(root, '.floorplan', 'other.assets'), { recursive: true });
+    const view = async (): Promise<PlanView> => (await (await fetch(plan(url))).json()) as PlanView;
+    const first = await view();
+    expect(first.assets).toBe(0);
+    const before = ((await (await fetch(`${url}/api/stamp`)).json()) as { stamp: string }).stamp;
+    const held = fetch(`${url}/api/stamp?since=${before}`).then(
+      async (r) => ((await r.json()) as { stamp: string }).stamp,
+    );
+    await Bun.sleep(100);
+    mkdirSync(join(root, '.floorplan', 'sample.assets'), { recursive: true });
+    writeFileSync(join(root, '.floorplan', 'sample.assets', 'mock.js'), 'mock');
+    const next = await Promise.race([held, Bun.sleep(2000).then(() => 'timed out')]);
+    expect(next).not.toBe('timed out');
+    expect(next).not.toBe(before);
+    const after = await view();
+    expect(after.assets).toBeGreaterThan(0);
+    expect(after.state.revision).toBe(first.state.revision);
+
+    // another plan's assets leave this plan's as they were
+    writeFileSync(join(root, '.floorplan', 'other.assets', 'mock.js'), 'other');
+    expect((await view()).assets).toBe(after.assets);
+  });
+
+  test("a file in a plan's state folder wakes no held stamp", async () => {
+    const { root, url } = await serve();
+    await fetch(plan(url));
+    const before = ((await (await fetch(`${url}/api/stamp`)).json()) as { stamp: string }).stamp;
+    let answered = false;
+    void fetch(`${url}/api/stamp?since=${before}`).then(() => (answered = true));
+    await Bun.sleep(100);
+    writeFileSync(join(root, '.floorplan', 'sample', 'scratch.txt'), 'x');
+    await Bun.sleep(400);
+    expect(answered).toBe(false);
+  });
+
   test('listen waits for a send, hands it over once, and shows as listening meanwhile', async () => {
     const { url } = await serve();
     const listening = fetch(`${plan(url)}/listen`);

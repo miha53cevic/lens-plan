@@ -288,6 +288,25 @@ function htmlNames(dir: string): string[] {
     });
 }
 
+/**
+ * The newest mtime (ms) of any file in a plan's `<name>.assets/`, nested ones too; 0 without the folder.
+ * The page puts it in the frame's address, so a rebuilt mock reloads the plan without a new revision.
+ */
+export function assetsStamp(root: string, name: string): number {
+  const dir = join(plansDir(root), `${checkName(name)}.assets`);
+  if (!existsSync(dir)) return 0;
+  let newest = 0;
+  for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
+    try {
+      const stat = statSync(join(dir, file));
+      if (stat.isFile()) newest = Math.max(newest, Math.floor(stat.mtimeMs));
+    } catch {
+      // removed while listed: it changes nothing shown
+    }
+  }
+  return newest;
+}
+
 /** The repo's plans, newest first. */
 export function listPlans(root: string): PlanSummary[] {
   const plans: PlanSummary[] = htmlNames(plansDir(root)).map((name) => {

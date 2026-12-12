@@ -9,7 +9,16 @@ import { faviconHref } from '../shared/mark.ts';
 import { bundles, isBinary, type Bundles } from './bundle.ts';
 import { inside, PlannerError, planFile, plansDir, relPath } from './paths.ts';
 import { api, decode, fail, json, type ApiServer } from './routes.ts';
-import { ensurePlansDir, listPlans, readState, requirePlan, syncRevision, takeLiveMocks, takeOutbox } from './store.ts';
+import {
+  assetsStamp,
+  ensurePlansDir,
+  listPlans,
+  readState,
+  requirePlan,
+  syncRevision,
+  takeLiveMocks,
+  takeOutbox,
+} from './store.ts';
 import { readSettings } from './settings.ts';
 import { plannerCss } from './theme.ts';
 import { record } from './timings.ts';
@@ -22,6 +31,8 @@ export const VERSION = 1;
 const HOLD_MS = 25_000;
 /** An editor's save can be several file events (write, rename): they bump once. */
 const WATCH_DEBOUNCE_MS = 10;
+/** A bundler writes a plan's assets as several files (mock.js, then mock.css): one reload */
+const ASSETS_DEBOUNCE_MS = 150;
 /** A save in the page's sources is often several files (a formatter, a branch switch): one rebuild */
 const SOURCE_DEBOUNCE_MS = 150;
 /** The sources the page and the SDK are bundled from: rebuilt when they change, from a checkout */
@@ -164,7 +175,8 @@ export async function startServer(
 
   function stamp(): string {
     const plans = listPlans(root)
-      .map((plan) => `${plan.name}@${plan.modified}`)
+      // a plan's assets too: a rebuilt mock with the same HTML still reaches the page
+      .map((plan) => `${plan.name}@${plan.modified}@${assetsStamp(root, plan.name)}`)
       .join('|');
     const listeners = [...waiters.entries()]
       .filter(([name]) => listening(name))
@@ -182,6 +194,7 @@ export async function startServer(
       file: relPath(root, planFile(root, name)),
       state: syncRevision(root, name),
       listening: listening(name),
+      assets: assetsStamp(root, name),
     };
     if (replied !== undefined) record(root, 'server', 'reply → page', performance.now() - replied, name);
     return answer;
@@ -390,12 +403,21 @@ export async function startServer(
     },
   });
 
-  // an agent's edit to a plan (or a new plan) reaches held stamps at once; the stamp sees it by mtime
+  // an agent's edit to a plan (or a new plan), or to a plan's assets, reaches held stamps at once; the stamp
+  // sees it by mtime. Nothing else in .floorplan/ (state folders, the server's own files) bumps
   let watchTimer: ReturnType<typeof setTimeout> | undefined;
-  const watcher = watch(plansDir(root), (_event, file) => {
-    if (!file?.endsWith('.html')) return;
+  const watcher = watch(plansDir(root), { recursive: true }, (_event, file) => {
+    if (!file) return;
+    const [top = '', ...under] = file.split(/[\\/]/);
+    const wait =
+      under.length === 0 && top.endsWith('.html')
+        ? WATCH_DEBOUNCE_MS
+        : under.length && top.endsWith('.assets')
+          ? ASSETS_DEBOUNCE_MS
+          : null;
+    if (wait === null) return;
     clearTimeout(watchTimer);
-    watchTimer = setTimeout(bump, WATCH_DEBOUNCE_MS);
+    watchTimer = setTimeout(bump, wait);
   });
 
   // from a checkout, the page's own sources: a change rebuilds it, and open pages reload (the stamp's
