@@ -38,7 +38,7 @@ export function ClearDialog() {
       data-part='clear'
       open={info !== null && !ref.current?.showModal ? true : undefined}
       onClose={closeClear}
-      className={`${DIALOG} w-[min(440px,calc(var(--screen-w)-32px))]`}
+      className={`${DIALOG} w-[min(440px,calc(var(--screen-w)-32px))] overflow-y-auto`}
     >
       {/* a fresh pick on every opening: nothing stays ticked from the last one */}
       {info && <Picker key={info.opened} kinds={info.kinds} />}

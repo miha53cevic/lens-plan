@@ -165,20 +165,10 @@ function MoreMenu() {
       </MenuItem>
       <MenuSeparator />
       <ZoomRow />
-      <MenuSwitch
-        id='live-mocks'
-        checked={liveMocks}
-        tip="Plans the agent writes next mount the project's real components in their mocks"
-        onChange={setLiveMocks}
-      >
+      <MenuSwitch id='live-mocks' checked={liveMocks} onChange={setLiveMocks}>
         Live mocks
       </MenuSwitch>
-      <MenuSwitch
-        id='update-check'
-        checked={updateCheck}
-        tip='Once a day, ask GitHub whether a newer floorplan is out'
-        onChange={setUpdateCheck}
-      >
+      <MenuSwitch id='update-check' checked={updateCheck} onChange={setUpdateCheck}>
         Check for updates
       </MenuSwitch>
       <MenuSeparator />
@@ -249,8 +239,6 @@ export function Top() {
       <Button
         size='sm'
         data-part='comment-toggle'
-        // its key, taught where the mode is turned on: the tip is the key alone
-        shortcut='c'
         aria-pressed={commenting}
         className='aria-pressed:border-selected-ring aria-pressed:bg-selected-bg aria-pressed:text-text'
         onClick={() => setCommenting(!commenting)}

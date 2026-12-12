@@ -1,16 +1,19 @@
 // The dock, floating at the bottom of the pane over the plan: the agent's state as a tab on the composer (or a
 // reply's peek in its place), and the composer, where everything is typed and the comments queued for the next send are listed. A
 // closed plan has none of it: one line says so and how to reopen it, with the tab on it while the agent builds it.
-// Folded (h, or a click on the tab), the composer pours into the tab and the dock drops to the pane's bottom edge,
-// out of the plan's way (base.css [data-folded]).
+// Folded (h, or a click on the tab), the composer hops and drops past the pane's bottom edge (actions.ts foldDock),
+// and a see-through handle takes its place there (DockSheet); unfolded, it springs back up.
 import { useLayoutEffect, useRef } from 'react';
 import { CopyCommand } from '../../../ui/CopyCommand.tsx';
+import { springUp } from '../../../ui/motion.ts';
+import { cssPx } from '../../../ui/zoom.ts';
 import { cn } from '../../../ui/cn.ts';
 import { closed } from '../../actions.ts';
 import { useAgent } from '../../hooks/useAgent.ts';
 import { usePlanner } from '../../store.ts';
 import { AgentTab } from './AgentTab.tsx';
 import { Composer } from './Composer.tsx';
+import { DockSheet } from './DockSheet.tsx';
 import { ReplyPeek } from './ReplyPeek.tsx';
 
 /** The dock's column: centred, never wider than the pane leaves */
@@ -42,14 +45,15 @@ export function Dock() {
   const folded = usePlanner((state) => state.settings.dockFolded && !closed(state.view));
   const { agent } = useAgent();
   const column = useRef<HTMLDivElement>(null);
-  // where the tab stands in the column: what the folding composer's clip narrows to
+  // unfolded: the composer springs up from past the pane's bottom edge, where it dropped to
+  const was = useRef(folded);
   useLayoutEffect(() => {
+    const unfolded = was.current && !folded;
+    was.current = folded;
     const element = column.current;
-    const tab = element?.querySelector('button[data-part="status"]')?.getBoundingClientRect();
-    if (!element || !tab) return;
-    const box = element.getBoundingClientRect();
-    element.style.setProperty('--fold-left', `${Math.round(tab.left - box.left)}px`);
-    element.style.setProperty('--fold-right', `${Math.round(box.right - tab.right)}px`);
+    const pane = element?.closest('[data-part="dock"]')?.parentElement;
+    if (!unfolded || !element || !pane) return;
+    springUp(element, cssPx(pane.getBoundingClientRect().bottom - element.getBoundingClientRect().top) + 8);
   });
   if (!hasPlan) return null;
   return (
@@ -59,24 +63,24 @@ export function Dock() {
       data-folded={folded || undefined}
       className='dock pointer-events-none absolute inset-x-0 z-(--z-sticky) flex justify-center px-4'
     >
-      <div ref={column} className={COLUMN}>
-        {isClosed ? (
-          <>
-            {agent === 'working' && <AgentTab closed />}
-            <Closed agent={agent} />
-          </>
-        ) : (
-          <>
-            {/* a reply takes the tab's place: it grows out of it, and folds back into it */}
-            {peeking ? <ReplyPeek /> : <AgentTab />}
-            <div className='dock-fold' inert={folded}>
-              <div className='min-h-0'>
-                <Composer />
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+      {folded ? (
+        <DockSheet />
+      ) : (
+        <div ref={column} data-part='dock-column' className={COLUMN}>
+          {isClosed ? (
+            <>
+              {agent === 'working' && <AgentTab closed />}
+              <Closed agent={agent} />
+            </>
+          ) : (
+            <>
+              {/* a reply takes the tab's place: it grows out of it, and folds back into it */}
+              {peeking ? <ReplyPeek /> : <AgentTab />}
+              <Composer />
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

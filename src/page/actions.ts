@@ -1,6 +1,18 @@
 // Everything that changes the page's state or talks to the server.
 import { flushSync } from 'react-dom';
-import { crossFade, flip, flyInto, foldInto, launch, places, slideIn, slideOut, stay } from '../ui/motion.ts';
+import {
+  crossFade,
+  dropAway,
+  flip,
+  flyInto,
+  foldInto,
+  launch,
+  places,
+  sinkAway,
+  slideIn,
+  slideOut,
+  stay,
+} from '../ui/motion.ts';
 import { cssPx } from '../ui/zoom.ts';
 import { changedAnswers, hasAnswer } from '../shared/answers.ts';
 import { DEFAULT_SETTINGS, clampDrawerWidth, steppedZoom, type Settings } from '../shared/settings.ts';
@@ -156,6 +168,8 @@ export async function refresh(again = true): Promise<void> {
     ...(samePlan ? {} : { unseenReplies: 0 }),
     ...(replied && document.visibilityState === 'hidden' ? { tabUnseen: true } : {}),
   }); // the first answer: the page is on screen with what it shows
+  // a reply to read peeks over the composer: a folded one comes back up for it
+  if (replied && !chatShown) unfoldDock();
   if (!before.loaded) timeLoad(view ? `${view.name} rev ${view.state.revision}` : 'no plan');
 }
 
@@ -424,14 +438,28 @@ export function setDrawerWidth(width: number): void {
 
 export const resizeDrawer = (by: number): void => setDrawerWidth(getState().settings.railWidth + by);
 
-/** h, and a click on the agent's tab: the composer folds into the tab, out of the plan's way, or back. Saved. */
+/**
+ * h, a click on the agent's tab, and a click on the dock's handle: the composer hops and drops past the pane's bottom
+ * edge, leaving a see-through handle there, or comes back up. Saved.
+ */
 export function toggleDock(): void {
-  void saveSettings({ dockFolded: !getState().settings.dockFolded });
+  if (getState().settings.dockFolded) unfoldDock();
+  else foldDock();
 }
 
-/** What needs the composer (writing to the agent, commenting) brings it back. */
+function foldDock(): void {
+  const column = document.querySelector('[data-part="dock-column"]');
+  const pane = document.querySelector('[data-part="pane"]');
+  const save = () => void saveSettings({ dockFolded: true });
+  if (!column || !pane) return save();
+  // past the bottom edge, with room for the card's shadow
+  dropAway(column, cssPx(pane.getBoundingClientRect().bottom - column.getBoundingClientRect().top) + 8, save);
+}
+
+/** What needs the composer (writing to the agent, commenting, a reply to read) brings it back: the handle sinks first. */
 function unfoldDock(): void {
-  if (getState().settings.dockFolded) void saveSettings({ dockFolded: false });
+  if (!getState().settings.dockFolded) return;
+  sinkAway(document.querySelector('[data-part="dock-sheet"]'), () => void saveSettings({ dockFolded: false }));
 }
 
 /** The peek's ×: the replies stay in the chat, the notice goes. */

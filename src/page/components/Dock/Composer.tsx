@@ -1,10 +1,11 @@
-// All typing is here. Three modes, a chip on top saying which: the message (no chip: chips for what goes
+// All typing is here. Three modes, a title row on top saying which: the message (no title: chips for what goes
 // with it), a new comment on what was picked in the plan (Enter adds it), or a queued comment being edited
 // from its pin or its row (Enter saves). Esc or × goes back to the message, which was kept as typed. The
 // queued comments' list lives in the same card, above the text, while the comments chip has it unfolded.
 import { ArrowUp, ChevronDown, ChevronUp, MessageSquare, Pencil, SquareCheck, Trash2, X } from 'lucide-react';
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from '../../../ui/Button.tsx';
+import { IconButton } from '../../../ui/IconButton.tsx';
 import { Roll } from '../../../ui/Roll.tsx';
 import { TextArea } from '../../../ui/TextArea.tsx';
 import { cn } from '../../../ui/cn.ts';
@@ -75,25 +76,16 @@ const Chip = ({
   </button>
 );
 
-/** The mode's chip: what the box is for, × back to the message. */
-const ModeChip = ({ onBack, children }: { onBack: () => void; children: ReactNode }) => (
-  <span className='flex min-w-0 items-center gap-2'>
-    <span
-      data-part='composer-mode'
-      className='inline-flex min-w-0 items-center gap-1 rounded-full bg-selected-bg px-2 text-xs leading-[1.6] text-accent'
-    >
-      <span className='min-w-0 truncate'>{children}</span>
-      <button
-        type='button'
-        data-part='composer-back'
-        aria-label='Back to the message'
-        className='flex-none text-muted hover:text-text'
-        onClick={onBack}
-      >
-        <X size={11} />
-      </button>
+/** The mode's title row: what the box is for, and × (or Esc) back to the message. */
+const ModeTitle = ({ onBack, children }: { onBack: () => void; children: ReactNode }) => (
+  <span className='-mt-1 -mr-1 flex min-w-0 items-center gap-2'>
+    <span data-part='composer-mode' className='min-w-0 flex-1 truncate text-xs'>
+      {children}
     </span>
     <KeptMessage />
+    <IconButton size='sm' label='Back to the message' shortcut='Esc' data-part='composer-back' onClick={onBack}>
+      <X size={14} />
+    </IconButton>
   </span>
 );
 
@@ -112,10 +104,11 @@ function EditMode() {
   const comment = queue[at];
   return (
     <div ref={riseIn} className={PAD}>
-      <ModeChip onBack={cancelEdit}>
-        <Pencil size={11} className='mr-1 inline' />
-        Editing comment {at + 1} · “{comment?.target.label}”
-      </ModeChip>
+      <ModeTitle onBack={cancelEdit}>
+        <Pencil size={12} className='mr-2 inline align-[-2px] text-accent' />
+        <span className='font-medium text-text'>Editing comment {at + 1}</span>
+        <span className='text-muted'> on “{comment?.target.label}”</span>
+      </ModeTitle>
       <TextArea
         name='edit-text'
         rows={2}
@@ -143,10 +136,11 @@ function PickMode() {
   const next = usePlanner((state) => (state.view?.state.queue.length ?? 0) + 1);
   return (
     <div ref={riseIn} className={PAD}>
-      <ModeChip onBack={cancelPick}>
-        <MessageSquare size={11} className='mr-1 inline' />
-        New comment {next} · “{pick.target.label}”
-      </ModeChip>
+      <ModeTitle onBack={cancelPick}>
+        <MessageSquare size={12} className='mr-2 inline align-[-2px] text-accent' />
+        <span className='font-medium text-text'>New comment {next}</span>
+        <span className='text-muted'> on “{pick.target.label}”</span>
+      </ModeTitle>
       {pick.target.quote && (
         <blockquote className='m-0 line-clamp-2 border-l-2 border-line-strong pl-2 text-xs text-muted'>
           {pick.target.quote}

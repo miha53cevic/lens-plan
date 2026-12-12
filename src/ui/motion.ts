@@ -439,6 +439,34 @@ export function stay(element: Element | null): boolean {
   return true;
 }
 
+/** What springs up from `distance` px below where it stands, overshooting a little: the dock unfolding, its handle arriving. */
+export function springUp(element: Element | null, distance: number): void {
+  animate(element, [{ translate: `0 ${distance}px` }, { translate: '0 0' }], 460, MOTION.spring);
+}
+
+/** The dock folding away: `element` hops up a little, then falls `distance` px (past the pane's bottom edge); then `then`. */
+export function dropAway(element: Element | null, distance: number, then: () => void): void {
+  leave(
+    element,
+    [{ translate: '0 0' }, { translate: '0 -10px', offset: 0.22 }, { translate: `0 ${distance}px` }],
+    then,
+    380,
+  );
+}
+
+/** The dock's handle going: it sinks past the pane's bottom edge, then `then`. */
+export function sinkAway(element: Element | null, then: () => void): void {
+  leave(
+    element,
+    [
+      { translate: '0 0', opacity: 1 },
+      { translate: '0 100%', opacity: 0.4 },
+    ],
+    then,
+    140,
+  );
+}
+
 /** `slideIn` played back: a panel slides out past its edge, and what is beside it takes the room, then `then` hides it. */
 export function slideOut(element: Element | null, edge: 'left' | 'right', then: () => void): void {
   if (!(element instanceof HTMLElement) || !element.offsetWidth) return then();

@@ -229,62 +229,47 @@
     border-color: var(--line);
   }
 
-  /* the dock folded (Dock/index.tsx; h, or a click on the agent's tab): the composer's clip narrows to the tab while its
-     row's height runs out, so it pours into the tab, and the dock drops to the pane's bottom edge, where the tab hangs */
+  /* the dock (Dock/index.tsx) floats over the pane's bottom; folded, only its handle is there, on the edge itself */
   .dock {
     bottom: var(--space-4);
-    transition: bottom var(--motion-fold);
   }
   .dock[data-folded] {
     bottom: 0;
   }
-  .dock > div {
-    transition: gap var(--motion-fold);
+  /* the folded dock's handle (Dock/DockSheet): see-through, a grabber and nothing else, so the plan reads through it */
+  .dock-sheet {
+    width: 160px;
+    height: 20px;
+    padding: 0;
+    cursor: pointer;
+    border: 1px solid color-mix(in oklab, var(--line-strong) 70%, transparent);
+    border-bottom: 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    background: color-mix(in oklab, var(--surface) 55%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.5);
+    backdrop-filter: blur(14px) saturate(1.5);
+    box-shadow: var(--elev-1);
   }
-  .dock[data-folded] > div {
-    gap: 0;
+  .dock-sheet-grabber {
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: var(--space-2) auto 0;
+    border-radius: var(--radius-full);
+    background: var(--line-strong);
+    transition: background-color var(--motion);
   }
-  .dock .agent-tab {
-    transition:
-      margin-bottom var(--motion-fold),
-      color var(--motion-move),
-      border-color var(--motion);
-  }
-  .dock[data-folded] .agent-tab {
-    margin-bottom: 0;
-  }
-  .dock-fold {
-    display: grid;
-    grid-template-rows: 1fr;
-    transition: grid-template-rows var(--motion-fold);
-  }
-  .dock[data-folded] .dock-fold {
-    grid-template-rows: 0fr;
-  }
-  .dock-fold > div {
-    /* past the card on every side, so its shadow isn't cut while it's open */
-    clip-path: inset(-32px round 8px);
-    transition:
-      clip-path var(--motion-fold),
-      opacity var(--motion-move);
-  }
-  .dock[data-folded] .dock-fold > div {
-    clip-path: inset(0 var(--fold-right, 0) 0 var(--fold-left, 0) round 8px);
-    opacity: 0;
+  .dock-sheet:hover .dock-sheet-grabber {
+    background: var(--muted);
   }
   /* the tab's quiet sign that it folds: always there, nothing shows on hover */
   .agent-tab-chevron {
     flex: none;
     color: var(--faint);
-    transition:
-      rotate var(--motion-fold),
-      color var(--motion);
+    transition: color var(--motion);
   }
   .agent-tab:hover .agent-tab-chevron {
     color: var(--muted);
-  }
-  .dock[data-folded] .agent-tab-chevron {
-    rotate: 180deg;
   }
 
   /* a card the agent is working on: a light runs round its border */

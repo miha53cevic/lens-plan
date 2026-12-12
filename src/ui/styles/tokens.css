@@ -76,8 +76,6 @@
   --motion-enter: 180ms var(--ease-out);
   --motion-exit: 110ms var(--ease-in);
   --motion-move: 220ms var(--ease-out);
-  /* the dock folding into the agent's tab, and back */
-  --motion-fold: 300ms var(--ease-out);
   /* how long the pointer rests on a button before its tooltip shows */
   --tip-delay: 350ms;
 

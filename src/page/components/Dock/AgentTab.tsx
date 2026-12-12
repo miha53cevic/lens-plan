@@ -2,8 +2,8 @@
 // how long), or nobody there. A new state morphs in: the tab glides to its new width, the words roll, the mark changes
 // shape; the card's border has a light running round it while the agent works (Composer). A send flies into the tab
 // (flyInto), and a reply grows out of it (ReplyPeek takes its place) and folds back into it. On a closed plan the
-// tab shows only while the agent works (building it). On an open plan the tab is also the dock's handle: a click
-// (or h) folds the composer into it, and the dock drops to the window's bottom edge (index.tsx, base.css).
+// tab shows only while the agent works (building it). On an open plan a click on the tab (or h) folds the composer
+// away: it drops past the pane's bottom edge, leaving a see-through handle (index.tsx, DockSheet.tsx).
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { cn } from '../../../ui/cn.ts';
@@ -38,7 +38,6 @@ export const AgentMark = ({ kind, dot, className }: { kind: string; dot: string;
 
 export function AgentTab({ closed = false }: { closed?: boolean }) {
   const status = usePlanner((state) => state.view?.state.status);
-  const folded = usePlanner((state) => state.settings.dockFolded);
   const { agent, kind, dot, working } = useAgentKind();
   const tab = useRef<HTMLElement | null>(null);
   const label = useRef<HTMLSpanElement>(null);
@@ -111,8 +110,8 @@ export function AgentTab({ closed = false }: { closed?: boolean }) {
       type='button'
       data-part='status'
       data-agent={agent}
-      aria-expanded={!folded}
-      aria-label={folded ? 'Show the composer' : 'Fold the composer away'}
+      aria-expanded
+      aria-label='Fold the composer away'
       className={cn(className, 'cursor-pointer')}
       onClick={toggleDock}
     >

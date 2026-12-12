@@ -1,4 +1,5 @@
-// The ? dialog: the planner's keys (shared/keys.ts), as lens's ? help lists its own.
+// The ? dialog: the planner's keys (shared/keys.ts), as lens's ? help lists its own. Its title and Close stay put;
+// only the list scrolls.
 import { useEffect, useRef } from 'react';
 import { Button } from '../../ui/Button.tsx';
 import { Kbd } from '../../ui/Kbd.tsx';
@@ -14,7 +15,11 @@ export function KeysDialog() {
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal?.();
+    if (open && !dialog.open) {
+      dialog.showModal?.();
+      // the dialog would focus its scrolling list first (a scroller is focusable): Close is what Enter should press
+      dialog.querySelector<HTMLElement>('[data-part="keys-close"]')?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
@@ -24,13 +29,15 @@ export function KeysDialog() {
       data-part='keys'
       open={open && !ref.current?.showModal ? true : undefined}
       onClose={() => showKeys(false)}
-      className={`${DIALOG} w-[min(440px,calc(var(--screen-w)-32px))]`}
+      className={`${DIALOG} w-[min(440px,calc(var(--screen-w)-32px))] overflow-hidden [&[open]]:flex [&[open]]:flex-col`}
     >
       {open && (
-        <form method='dialog' className='flex flex-col gap-3 p-5' onSubmit={(event) => event.preventDefault()}>
-          <h2 className='m-0 text-lg'>Keyboard shortcuts</h2>
-          <p className='m-0 text-sm text-muted'>While no text box has focus, in the plan too.</p>
-          <div className='flex flex-col'>
+        <form method='dialog' className='flex min-h-0 flex-1 flex-col' onSubmit={(event) => event.preventDefault()}>
+          <div className='flex flex-none flex-col gap-1 border-b border-line px-5 pt-5 pb-3'>
+            <h2 className='m-0 text-lg'>Keyboard shortcuts</h2>
+            <p className='m-0 text-sm text-muted'>While no text box has focus, in the plan too.</p>
+          </div>
+          <div data-part='keys-list' className='flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-1'>
             {KEY_HELP.map((row) => (
               <div
                 key={row.action}
@@ -52,7 +59,7 @@ export function KeysDialog() {
               </div>
             ))}
           </div>
-          <div className='flex justify-end'>
+          <div className='flex flex-none justify-end border-t border-line px-5 py-3'>
             <Button data-part='keys-close' autoFocus onClick={() => showKeys(false)}>
               Close
             </Button>

@@ -41,7 +41,7 @@ export function ConfirmDialog() {
       data-kind={confirm ?? undefined}
       open={confirm !== null && !ref.current?.showModal ? true : undefined}
       onClose={() => askConfirm(null)}
-      className={`${DIALOG} w-[min(440px,calc(var(--screen-w)-32px))]`}
+      className={`${DIALOG} w-[min(440px,calc(var(--screen-w)-32px))] overflow-y-auto`}
     >
       {confirm && (
         <form method='dialog' className='flex flex-col gap-3 p-5' onSubmit={(event) => event.preventDefault()}>

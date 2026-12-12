@@ -545,21 +545,36 @@ describe('keys, as lens has them', () => {
     await until(() => drawer(), 'open again');
   });
 
-  test('h, or a click on the agent’s tab, folds the composer away and back; m brings it back; it is saved', async () => {
+  test('h, or a click on the agent’s tab, folds the composer away to a handle; the handle, h or m bring it back; it is saved', async () => {
     const folded = () => $('[data-part=dock]')?.hasAttribute('data-folded') ?? false;
     expect(folded()).toBe(false);
-    expect(must('[data-part=status]').getAttribute('aria-expanded')).toBe('true');
+    expect($('[data-part=dock-sheet]')).toBeNull();
     await key('body', 'h');
     await until(folded, 'folded by h');
-    expect(must('[data-part=status]').getAttribute('aria-expanded')).toBe('false');
+    // only the handle is left: no tab, no composer
+    expect($('[data-part=composer]')).toBeNull();
+    expect($('[data-part=status]')).toBeNull();
+    expect(must('[data-part=dock-sheet]').getAttribute('aria-label')).toBe('Show the composer');
     await until(() => settings().dockFolded === true, 'saved');
+    await click('[data-part=dock-sheet]');
+    await until(() => !folded() && Boolean($('[data-part=composer]')), 'unfolded by the handle');
     await click('[data-part=status]');
-    await until(() => !folded(), 'unfolded by the tab');
+    await until(folded, 'folded by the tab');
+    await key('body', 'h');
+    await until(() => !folded(), 'unfolded by h');
     await key('body', 'h');
     await until(folded, 'folded again');
     await key('body', 'm');
     await until(() => !folded(), 'unfolded by m');
     await until(() => settings().dockFolded === false, 'saved unfolded');
+  });
+
+  test('tooltips only where the look doesn’t say: Chat and Decisions have theirs, Comment and the menu’s switches none', async () => {
+    const chat = must('[data-part=drawer-toggle][data-side=chat]');
+    expect(chat.dataset.tip).toBe('Chat');
+    expect(chat.dataset.tipKey).toBe('1');
+    expect(must('[data-part=drawer-toggle][data-side=decisions]').dataset.tipKey).toBe('2');
+    expect(must('[data-part=comment-toggle]').hasAttribute('data-tip')).toBe(false);
   });
 
   test('a key pressed in the plan comes up from its SDK; ? lists them all', async () => {
