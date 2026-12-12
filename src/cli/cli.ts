@@ -32,6 +32,7 @@ import {
 import guide from './guide.md' with { type: 'text' };
 import { guideText, mocksPassages } from './guideText.ts';
 import { findRoot, planArg, planFile, PlannerError, relPath } from './paths.ts';
+import { rememberedPort, rememberPort } from './ports.ts';
 import { startServer } from './server.ts';
 import { timingsReport } from './timings.ts';
 import { installSkill, isNewer, latestRelease, replaceBinary } from './update.ts';
@@ -306,12 +307,14 @@ async function main(argv: string[]): Promise<void> {
     const root = rootAt >= 0 && argv[rootAt + 1] ? argv[rootAt + 1]! : findRoot(cwd);
     const server = await startServer(root, {
       idleMs: IDLE_MS,
+      preferPort: rememberedPort(root),
       onStop: () => {
         clearServerInfo(root);
         process.exit(0);
       },
     });
     writeServerInfo(root, server.port);
+    rememberPort(root, server.port);
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => server.stop());
     console.log(`floorplan serving ${root} on ${server.url}`);
     return;

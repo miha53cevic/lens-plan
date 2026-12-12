@@ -23,6 +23,7 @@ import {
   watchStamp,
 } from './actions.ts';
 import { onKeyDown, runKey } from './keys.ts';
+import { loadWhisper, refreshMics, voiceBusy } from './voice/actions.ts';
 import { App } from './components/App.tsx';
 import { getState, initialState, update, usePlanner } from './store.ts';
 import { faviconHref, unseenFaviconHref } from '../shared/mark.ts';
@@ -82,7 +83,14 @@ document.addEventListener('visibilitychange', () => {
   void checkStamp();
 });
 window.addEventListener('focus', onVisible);
+// a take being recorded or transcribed isn't lost to a closed tab without asking
+window.addEventListener('beforeunload', (event) => {
+  if (voiceBusy(getState())) event.preventDefault();
+});
+navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshMics());
 void watchStamp();
+// the mic shows whether Whisper is set up; Integrations asks again whenever it opens
+void loadWhisper();
 
 const root = document.getElementById('root')!;
 createRoot(root).render(

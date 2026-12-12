@@ -94,8 +94,8 @@ export async function openPage(planner: Planner, query = ''): Promise<void> {
 }
 
 /** Waits for the page to get somewhere: real requests to a real server take real time. */
-export async function until<T>(check: () => T, what = 'the page to update'): Promise<NonNullable<T>> {
-  const deadline = Date.now() + 4000;
+export async function until<T>(check: () => T, what = 'the page to update', ms = 4000): Promise<NonNullable<T>> {
+  const deadline = Date.now() + ms;
   for (;;) {
     const value = check();
     if (value) return value as NonNullable<T>;

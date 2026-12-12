@@ -1,7 +1,9 @@
 // The page's keyboard shortcuts (shared/keys.ts lists them): pressed on the page, or in the plan's
 // frame and passed up by the SDK.
-import { PAGE_KEYS } from '../shared/keys.ts';
+import { PAGE_KEYS, VOICE_KEY } from '../shared/keys.ts';
 import {
+  dismissPeek,
+  foldPeek,
   cancelEdit,
   cancelPick,
   closeDrawer,
@@ -15,6 +17,7 @@ import {
   toggleDrawer,
 } from './actions.ts';
 import { getState } from './store.ts';
+import { cancelVoice, stopVoice, toggleVoice } from './voice/actions.ts';
 
 /** [ and ] move the drawer's edge this far */
 const DRAWER_STEP = 40;
@@ -24,12 +27,17 @@ export function runKey(key: string, mod: boolean): void {
   const state = getState();
   if (mod) {
     if (key === 'Enter') void sendNow();
+    // not under a dialog: the take would go into a box behind it
+    else if (key === VOICE_KEY && !state.confirm && !state.keysOpen && !state.clearInfo && !state.integrationsOpen)
+      void toggleVoice();
     return;
   }
   if (key === 'Escape') {
-    // what's being written lets go first; then the drawer closes
-    if (state.pick) cancelPick();
+    // a take is thrown away first; then what's being written lets go; then the agent's reply; then the drawer closes
+    if (state.voice.phase !== 'idle') cancelVoice();
+    else if (state.pick) cancelPick();
     else if (state.editing) cancelEdit();
+    else if (state.unseenReplies > 0) foldPeek(dismissPeek);
     else if (state.settings.railOpen && !state.confirm && !state.keysOpen) closeDrawer();
     return;
   }
@@ -55,17 +63,27 @@ const typingIn = (target: EventTarget | null): boolean =>
 
 export function onKeyDown(event: KeyboardEvent): void {
   const mod = event.metaKey || event.ctrlKey;
-  if (mod && !event.altKey && !event.shiftKey && event.key === 'Enter') {
+  if (mod && !event.altKey && !event.shiftKey && (event.key === 'Enter' || event.key === VOICE_KEY)) {
     event.preventDefault();
-    return runKey('Enter', true);
+    return runKey(event.key, true);
   }
   if (mod || event.altKey || event.isComposing) return;
   if (document.querySelector('dialog[open]')) return; // Esc closes it natively
+  // while a take is on, Enter stops it and Esc throws it away, from the box too (it's read-only then)
+  const { phase } = getState().voice;
+  if (phase !== 'idle' && (event.key === 'Enter' || event.key === 'Escape')) {
+    event.preventDefault();
+    if (event.key === 'Escape') cancelVoice();
+    else void stopVoice();
+    return;
+  }
   const typing = typingIn(event.target);
   if (event.key === 'Escape') {
-    // the comment boxes take their own Esc (Composer.tsx); the message box lets go of the keys
+    // the comment boxes take their own Esc (Composer.tsx); in the message box it closes the agent's reply
+    // (the cursor stays), and with none it lets go of the keys
     if (typing && (event.target as HTMLElement).getAttribute('name') === 'message') {
-      (event.target as HTMLElement).blur();
+      if (getState().unseenReplies > 0) foldPeek(dismissPeek);
+      else (event.target as HTMLElement).blur();
     } else if (!typing) runKey('Escape', false);
     return;
   }

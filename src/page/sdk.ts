@@ -4,7 +4,7 @@
 // plan opened on its own is left alone.
 import { asList } from '../shared/answers.ts';
 import { changedBlocks, collapse, type Block } from '../shared/blocks.ts';
-import { PAGE_KEYS } from '../shared/keys.ts';
+import { PAGE_KEYS, VOICE_KEY } from '../shared/keys.ts';
 import { applyTheme, isLightColor, type ThemeSwatch } from '../shared/theme.ts';
 import type { Answers, Decision, FromSdk, Pin, Target, ToSdk } from '../shared/types.ts';
 
@@ -437,13 +437,14 @@ export function drawPins(pins: Pin[], editing: string | null): void {
  * The planner's keys, pressed while the plan has focus: passed up, as the page would take them
  * (page/keys.ts). Not while the plan's own field has focus, nor a key the plan already used.
  */
-function onKey(event: KeyboardEvent): void {
+export function onKey(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.altKey || event.isComposing) return;
   const mod = event.metaKey || event.ctrlKey;
   if (mod) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    // ⌘↵ sends and ⌘. dictates, from the plan as from the page
+    if ((event.key === 'Enter' || event.key === VOICE_KEY) && !event.shiftKey) {
       event.preventDefault();
-      post({ type: 'key', key: 'Enter', mod: true });
+      post({ type: 'key', key: event.key, mod: true });
     }
     return;
   }

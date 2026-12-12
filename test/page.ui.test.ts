@@ -314,6 +314,28 @@ describe('what the agent is doing', () => {
     await until(() => drawer(), 'the drawer open');
   });
 
+  test('Esc closes the reply: from the page, and from the message box, where the cursor stays', async () => {
+    await click('#drawer-chat');
+    await until(() => !drawer(), 'the drawer closed');
+    expect((await call('/reply', 'POST', { text: 'Esc one.' })).status).toBe(200);
+    await until(() => $('[data-part=reply-peek]'), 'the peek');
+    await key('body', 'Escape');
+    await until(() => !$('[data-part=reply-peek]'), 'the peek closed by Esc');
+
+    expect((await call('/reply', 'POST', { text: 'Esc two.' })).status).toBe(200);
+    await until(() => $('[data-part=reply-peek]'), 'the peek again');
+    const box = must('[name=message]');
+    box.focus();
+    await key('[name=message]', 'Escape');
+    await until(() => !$('[data-part=reply-peek]'), 'the peek closed from the box');
+    expect(document.activeElement).toBe(box);
+    // with no reply up, Esc leaves the box as before
+    await key('[name=message]', 'Escape');
+    expect(document.activeElement).not.toBe(box);
+    await click('#drawer-chat');
+    await until(() => drawer(), 'the drawer open');
+  });
+
   test('the peek shows the whole reply, its lines kept; a send folds it away', async () => {
     await click('#drawer-chat');
     await until(() => !drawer(), 'the drawer closed');

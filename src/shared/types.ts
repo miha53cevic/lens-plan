@@ -184,3 +184,23 @@ export type ClearKindInfo = {
   /** what clearing it would interrupt now, said beside it */
   warning: string | null;
 };
+
+/** Whisper's setup, as the Integrations dialog shows it (cli/whisper.ts): found fresh on every ask */
+export type WhisperStatus = {
+  /** missing: no whisper-cli · nomodel: no model in `dir` · ready: both */
+  state: 'missing' | 'nomodel' | 'ready';
+  /** whisper-cli's path, when found */
+  cli: string | null;
+  /** Its version, from Homebrew's Cellar path; null when it can't be told */
+  version: string | null;
+  /** Where models go, as the reader would type it (`~/.floorplan/whisper`) */
+  dir: string;
+  models: { file: string; bytes: number }[];
+  /** A known model still being written (curl in the terminal): not used until it's whole */
+  downloading: { file: string; bytes: number; of: number } | null;
+  /** The model a recording uses */
+  model: string | null;
+};
+
+/** The integrations' setup: Whisper's only, for now */
+export type Integrations = { whisper: WhisperStatus };

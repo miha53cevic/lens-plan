@@ -14,6 +14,7 @@ import {
   Plus,
   Power,
   Trash2,
+  Plug,
 } from 'lucide-react';
 import { Brand } from '../../ui/Brand.tsx';
 import { Roll } from '../../ui/Roll.tsx';
@@ -41,6 +42,7 @@ import {
   stepZoom,
 } from '../actions.ts';
 import { usePlanner } from '../store.ts';
+import { openIntegrations } from '../voice/actions.ts';
 import { PanelToggle } from './PanelToggle.tsx';
 
 const THEME_OPTIONS: ThemeOption[] = THEMES.map(({ name, bg, accent }) => ({ name, bg, accent }));
@@ -162,6 +164,9 @@ function MoreMenu() {
       </MenuItem>
       <MenuItem id='show-keys' icon={<Keyboard size={14} />} shortcut='?' onSelect={() => showKeys(true)}>
         Keyboard shortcuts
+      </MenuItem>
+      <MenuItem id='integrations' icon={<Plug size={14} />} onSelect={openIntegrations}>
+        Integrations…
       </MenuItem>
       <MenuSeparator />
       <ZoomRow />

@@ -1,6 +1,7 @@
 // The page's settings, per machine (~/.floorplan/settings.json): the theme, and the drawer's state
 // and width (`railOpen`/`railWidth`: the names from when it was a rail, kept so saved files still read). Pure: the page bundles this file for the limits and defaults.
 import { DEFAULT_THEME, isThemeName } from './theme.ts';
+import { cleanWords, isModelFile } from './voice.ts';
 
 export type Settings = {
   theme: string;
@@ -18,6 +19,10 @@ export type Settings = {
   updateCheck: boolean;
   /** The composer is folded into the agent's tab, out of the plan's way (h, or a click on the tab) */
   dockFolded: boolean;
+  /** Voice's word list (⋯ → Integrations): handed to Whisper with every recording, as its prompt */
+  voiceWords: string[];
+  /** Which model in ~/.floorplan/whisper/ Whisper uses, when there are several; null: the only or the largest */
+  whisperModel: string | null;
 };
 
 // the drawer's limits (lens's Ask rail's)
@@ -40,6 +45,8 @@ export const DEFAULT_SETTINGS: Settings = {
   liveMocks: false,
   updateCheck: true,
   dockFolded: false,
+  voiceWords: [],
+  whisperModel: null,
 };
 
 /** The zoom a step away, staying within the steps; the default for a zoom that isn't one. */
@@ -66,5 +73,7 @@ export function parseSettings(input: unknown): Partial<Settings> {
   if (typeof raw.liveMocks === 'boolean') out.liveMocks = raw.liveMocks;
   if (typeof raw.updateCheck === 'boolean') out.updateCheck = raw.updateCheck;
   if (typeof raw.dockFolded === 'boolean') out.dockFolded = raw.dockFolded;
+  if (Array.isArray(raw.voiceWords)) out.voiceWords = cleanWords(raw.voiceWords);
+  if (raw.whisperModel === null || isModelFile(raw.whisperModel)) out.whisperModel = raw.whisperModel;
   return out;
 }

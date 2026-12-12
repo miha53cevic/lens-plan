@@ -279,3 +279,31 @@ describe('the queued comments’ pins', () => {
     expect(document.querySelector('.__lp-pins')).toBeNull();
   });
 });
+
+describe('keys', () => {
+  test('⌘↵ and ⌘. go up to the page from anywhere in the plan, a text field included; plain keys not from a field', () => {
+    const sent: unknown[] = [];
+    const real = window.postMessage;
+    window.postMessage = ((message: unknown) => sent.push(message)) as typeof window.postMessage;
+    try {
+      load('<main><textarea></textarea></main>');
+      const field = document.querySelector('textarea')!;
+      const press = (init: KeyboardEventInit, target: EventTarget = field) => {
+        const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'target', { value: target });
+        sdk.onKey(event);
+        return event.defaultPrevented;
+      };
+      expect(press({ key: '.', metaKey: true })).toBe(true);
+      expect(press({ key: 'Enter', ctrlKey: true })).toBe(true);
+      expect(press({ key: '.', metaKey: true, shiftKey: true })).toBe(false);
+      expect(press({ key: 'v' })).toBe(false);
+      expect(sent).toEqual([
+        { type: 'key', key: '.', mod: true },
+        { type: 'key', key: 'Enter', mod: true },
+      ]);
+    } finally {
+      window.postMessage = real;
+    }
+  });
+});

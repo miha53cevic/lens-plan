@@ -4,6 +4,7 @@ import { ClearDialog } from './ClearDialog.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Dock } from './Dock/index.tsx';
 import { Drawer } from './Drawer/index.tsx';
+import { IntegrationsDialog } from './IntegrationsDialog.tsx';
 import { KeysDialog } from './KeysDialog.tsx';
 import { PlanFrame } from './PlanFrame.tsx';
 import { TopSkeleton } from './PlannerSkeleton.tsx';
@@ -34,6 +35,7 @@ export function App() {
       <ConfirmDialog />
       <KeysDialog />
       <ClearDialog />
+      <IntegrationsDialog />
     </div>
   );
 }

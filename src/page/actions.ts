@@ -79,8 +79,9 @@ export const setPageBuild = (build: string): void => {
  */
 function reloadIfRebuilt(build: string | undefined): boolean {
   if (!build || !pageBuild || build === pageBuild) return false;
-  const { message, pick, editing } = getState();
-  if (message.trim() || pick?.text.trim() || editing) return false;
+  const { message, pick, editing, voice } = getState();
+  // nor over a take being recorded or transcribed
+  if (message.trim() || pick?.text.trim() || editing || voice.phase !== 'idle') return false;
   // the reload keeps where each plan was scrolled to, so the reader isn't put back at the top
   history.replaceState({ ...history.state, scrolled: Object.fromEntries(scrolled) }, '');
   location.reload();
@@ -181,6 +182,11 @@ export async function refresh(again = true): Promise<void> {
  */
 export function openPlan(name: string): void {
   if (getState().name === name) return;
+  // a take in progress would land in the other plan's message: the reader says first (ConfirmDialog)
+  if (getState().voice.phase !== 'idle') {
+    update({ confirm: 'voice', pendingPlan: name });
+    return;
+  }
   update({
     name,
     pick: null,
@@ -576,7 +582,7 @@ export async function send(kind: SendKind): Promise<void> {
   if (sent && kind !== 'end' && getState().settings.railOpen) showDrawer('chat');
 }
 
-export const askConfirm = (confirm: 'build' | 'end' | null): void => update({ confirm });
+export const askConfirm = (confirm: 'build' | 'end' | null): void => update({ confirm, pendingPlan: null });
 
 /** The Build it dialog's Answer: to the decision, in the Decisions tab and in the plan. */
 export function answerDecision(id: string): void {

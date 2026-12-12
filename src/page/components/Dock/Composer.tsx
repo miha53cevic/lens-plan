@@ -29,6 +29,8 @@ import {
 import { useAgent } from '../../hooks/useAgent.ts';
 import { usePlanner } from '../../store.ts';
 import { CommentList } from './CommentTray.tsx';
+import { MicButton, useVoiceOn, useVoiceRow, VoiceRow } from './Voice.tsx';
+import { getState } from '../../store.ts';
 
 /** The card: the list (when unfolded) and the mode's own part share its border and shadow, and while the agent works a
  * light runs round that border (`orbit`) */
@@ -39,6 +41,8 @@ const PAD = 'flex flex-col gap-2 py-3 pr-3 pl-4';
 
 /** As lens's Ask composer: Enter does the box's job, Shift+Enter is a new line, Esc lets go. */
 const keys = (enter: () => void, escape?: () => void) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  // a take is on: Enter and Esc are its (page/keys.ts), not the box's
+  if (getState().voice.phase !== 'idle') return;
   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
     event.preventDefault();
     enter();
@@ -99,6 +103,8 @@ const Hint = ({ children }: { children: ReactNode }) => <span className='flex-1 
 
 function EditMode() {
   const editing = usePlanner((state) => state.editing)!;
+  const voiceOn = useVoiceOn('edit');
+  const voiceRow = useVoiceRow('edit');
   const queue = usePlanner((state) => state.view?.state.queue ?? []);
   const at = queue.findIndex((comment) => comment.id === editing.id);
   const comment = queue[at];
@@ -114,12 +120,15 @@ function EditMode() {
         rows={2}
         bare
         autoFocus
+        readOnly={voiceOn}
         value={editing.text}
         onChange={(event) => setEditText(event.target.value)}
         onKeyDown={keys(() => void saveEdit(), cancelEdit)}
       />
       <span className='flex items-center gap-2'>
-        <Hint>Enter saves · Esc cancels</Hint>
+        <VoiceRow target='edit' />
+        {!voiceRow && <Hint>Enter saves · Esc cancels</Hint>}
+        <MicButton target='edit' />
         <Button size='xs' variant='ghost' data-part='delete-comment' onClick={() => void removeComment(editing.id)}>
           <Trash2 size={12} /> Delete
         </Button>
@@ -134,6 +143,8 @@ function EditMode() {
 function PickMode() {
   const pick = usePlanner((state) => state.pick)!;
   const next = usePlanner((state) => (state.view?.state.queue.length ?? 0) + 1);
+  const voiceOn = useVoiceOn('pick');
+  const voiceRow = useVoiceRow('pick');
   return (
     <div ref={riseIn} className={PAD}>
       <ModeTitle onBack={cancelPick}>
@@ -152,12 +163,15 @@ function PickMode() {
         bare
         autoFocus
         placeholder='What should change here?'
+        readOnly={voiceOn}
         value={pick.text}
         onChange={(event) => setPickText(event.target.value)}
         onKeyDown={keys(() => void addComment(), cancelPick)}
       />
       <span className='flex items-center gap-2'>
-        <Hint>Enter adds · Esc cancels</Hint>
+        <VoiceRow target='pick' />
+        {!voiceRow && <Hint>Enter adds · Esc cancels</Hint>}
+        <MicButton target='pick' />
         <Button
           size='xs'
           variant='primary'
@@ -185,12 +199,15 @@ function MessageMode() {
   const something = usePlanner(hasFeedback);
   // what's sent now waits until the agent is through with the last one: the box says so, where it's typed
   const working = useAgent().agent === 'working';
+  const voiceOn = useVoiceOn('message');
+  const voiceRow = useVoiceRow('message');
   return (
     <div ref={riseIn} className={PAD}>
       <TextArea
         name='message'
         rows={2}
         bare
+        readOnly={voiceOn}
         placeholder={
           working
             ? 'The agent is on your last message · what you send now waits in line'
@@ -203,7 +220,8 @@ function MessageMode() {
       />
       {/* the toolbar: what goes along, then Send; the text above takes the full width */}
       <div className='flex items-center gap-2'>
-        <div data-part='send-chips' className='flex min-w-0 flex-1 flex-wrap gap-2'>
+        <VoiceRow target='message' />
+        <div data-part='send-chips' className={cn('flex min-w-0 flex-1 flex-wrap gap-2', voiceRow && 'hidden')}>
           {answers > 0 && (
             <Chip part='chip-decisions' className='text-add' onClick={() => showDrawer('decisions')}>
               <SquareCheck size={12} />
@@ -219,12 +237,13 @@ function MessageMode() {
             </Chip>
           )}
         </div>
+        <MicButton target='message' />
         <button
           type='button'
           data-part='send'
           aria-label='Send'
           {...tipAttrs('Send (Enter in the box)', { shortcut: '⌘↵', side: 'end' })}
-          disabled={busy || !something}
+          disabled={busy || !something || voiceOn}
           className='inline-grid size-control-sm flex-none place-items-center rounded-full bg-accent text-accent-fg motion-colors not-disabled:hover:bg-[color-mix(in_oklab,var(--accent)_88%,var(--text))] disabled:bg-surface-2 disabled:text-faint'
           onClick={() => void send('feedback')}
         >

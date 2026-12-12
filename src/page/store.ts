@@ -1,10 +1,37 @@
 // The page's one state, read with `usePlanner(selector)`. Changed only by actions.ts.
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings.ts';
-import type { Answers, ClearKindInfo, Decision, PlanSummary, PlanView, Target } from '../shared/types.ts';
+import type {
+  Answers,
+  ClearKindInfo,
+  Decision,
+  PlanSummary,
+  PlanView,
+  Target,
+  WhisperStatus,
+} from '../shared/types.ts';
+import type { Mic } from './voice/recorder.ts';
 
 export type Pick = { target: Target; text: string };
 export type DrawerTab = 'chat' | 'decisions';
+
+/** Which of the composer's boxes a take goes into; try: Integrations' Try it, which only shows it */
+export type VoiceTarget = 'message' | 'pick' | 'edit' | 'try';
+export type VoiceState = {
+  /** starting: waiting for the mic (the browser's prompt) · recording · transcribing: Whisper has it */
+  phase: 'idle' | 'starting' | 'recording' | 'transcribing';
+  target: VoiceTarget;
+  /** Where in the box the text goes */
+  caret: number;
+  /** When recording started (ms), for the timer */
+  startedAt: number;
+  /** The microphone picked for this tab; null: the system default. Never saved */
+  deviceId: string | null;
+  /** A line under the box: what went wrong, or what happened to the take */
+  notice: { text: string; retry?: boolean; setup?: boolean } | null;
+  /** The mic can't be had: blocked by the browser or macOS, or there's none */
+  blocked: 'denied' | 'missing' | null;
+};
 
 export type PageState = {
   /** Every plan in the repository, for the plan menu */
@@ -30,8 +57,21 @@ export type PageState = {
   /** The server stopped answering */
   gone: boolean;
   settings: Settings;
-  /** The confirm dialog that's open */
-  confirm: 'build' | 'end' | null;
+  /** The confirm dialog that's open; voice: throw a take away to switch to `pendingPlan` */
+  confirm: 'build' | 'end' | 'voice' | null;
+  /** The plan to switch to once a take in progress is thrown away */
+  pendingPlan: string | null;
+  voice: VoiceState;
+  /** The microphones, for the mic's menu (names are empty until the mic is allowed once) */
+  mics: Mic[];
+  /** What the system default is now, when the browser says */
+  defaultMic: string;
+  /** Whisper's setup, as last asked (cli/whisper.ts); null before the first answer */
+  whisper: WhisperStatus | null;
+  /** ⋯ → Integrations… is open */
+  integrationsOpen: boolean;
+  /** Try it's last transcript, and how long it took from stop to text */
+  tryResult: { text: string; ms: number } | null;
   /** The queued comment being rewritten, and its text so far */
   editing: { id: string; text: string } | null;
   /** The drawer's side: shown when it's open (settings.railOpen), and the one it opens on */
@@ -75,6 +115,21 @@ export const initialState = (settings: Settings = DEFAULT_SETTINGS): PageState =
   gone: false,
   settings,
   confirm: null,
+  pendingPlan: null,
+  voice: {
+    phase: 'idle',
+    target: 'message',
+    caret: 0,
+    startedAt: 0,
+    deviceId: null,
+    notice: null,
+    blocked: null,
+  },
+  mics: [],
+  defaultMic: '',
+  whisper: null,
+  integrationsOpen: false,
+  tryResult: null,
   editing: null,
   drawerTab: 'chat',
   unseenReplies: 0,

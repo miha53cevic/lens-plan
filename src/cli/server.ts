@@ -25,6 +25,7 @@ import { readSettings } from './settings.ts';
 import { plannerCss } from './theme.ts';
 import { record } from './timings.ts';
 import { askGitHub, checkForUpdate, newerRelease } from './updateCheck.ts';
+import { sweepTmp, transcribing } from './whisper.ts';
 import pkg from '../../package.json' with { type: 'json' };
 
 export const VERSION = 1;
@@ -111,6 +112,8 @@ export async function startServer(
   root: string,
   options: {
     port?: number;
+    /** Tried first, any free port when it's taken: the repo's last port, so the browser's mic permission holds */
+    preferPort?: number;
     idleMs?: number;
     viewGraceMs?: number;
     /** From a checkout, rebuild the page when its sources change (on unless false; tests turn it off) */
@@ -127,6 +130,8 @@ export async function startServer(
 ): Promise<PlannerServer> {
   const startedMs = performance.now();
   ensurePlansDir(root);
+  // a run killed with its server left its clip behind
+  sweepTmp();
   let pageBundle = { script: '', css: '' };
   let sdkJs = '';
   /** Names the bundle the page runs: a page that sees another in the stamp reloads */
@@ -407,49 +412,58 @@ export async function startServer(
 </html>`;
   };
 
-  const server: Bun.Server<undefined> = Bun.serve({
-    hostname: '127.0.0.1',
-    port: options.port ?? 0,
-    // a listen is held for HOLD_MS; the socket must outlive it
-    idleTimeout: Math.ceil(HOLD_MS / 1000) + 15,
-    async fetch(request): Promise<Response> {
-      const url = new URL(request.url);
-      // `floorplan ps` asking how idle it is isn't using it
-      if (url.pathname !== '/health') lastRequest = Date.now();
-      // DNS rebinding: answer only to the loopback names
-      const host = request.headers.get('host') ?? '';
-      if (host !== `127.0.0.1:${server.port}` && host !== `localhost:${server.port}`) {
-        return fail('forbidden host', 403);
-      }
-      const origin: string = `http://${host}`;
-      try {
-        if (url.pathname.startsWith('/api/')) {
-          // every change carries this header: a plan's frame (opaque origin) can't send it
-          // without a CORS preflight, which is never answered
-          if (request.method !== 'GET' && request.headers.get('x-planner') !== '1') return fail('forbidden', 403);
-          return await api(apiServer, request, url);
+  const serveOn = (port: number): Bun.Server<undefined> =>
+    Bun.serve({
+      hostname: '127.0.0.1',
+      port,
+      // a listen is held for HOLD_MS; the socket must outlive it
+      idleTimeout: Math.ceil(HOLD_MS / 1000) + 15,
+      async fetch(request): Promise<Response> {
+        const url = new URL(request.url);
+        // `floorplan ps` asking how idle it is isn't using it
+        if (url.pathname !== '/health') lastRequest = Date.now();
+        // DNS rebinding: answer only to the loopback names
+        const host = request.headers.get('host') ?? '';
+        if (host !== `127.0.0.1:${server.port}` && host !== `localhost:${server.port}`) {
+          return fail('forbidden host', 403);
         }
-        if (url.pathname === '/health') {
-          return json({ ok: true, root, version: VERSION, pid: process.pid, idleMs: Date.now() - lastRequest });
+        const origin: string = `http://${host}`;
+        try {
+          if (url.pathname.startsWith('/api/')) {
+            // every change carries this header: a plan's frame (opaque origin) can't send it
+            // without a CORS preflight, which is never answered
+            if (request.method !== 'GET' && request.headers.get('x-planner') !== '1') return fail('forbidden', 403);
+            return await api(apiServer, request, url);
+          }
+          if (url.pathname === '/health') {
+            return json({ ok: true, root, version: VERSION, pid: process.pid, idleMs: Date.now() - lastRequest });
+          }
+          if (url.pathname.startsWith('/plan/')) return serveFile(url.pathname.slice('/plan/'.length), origin);
+          if (url.pathname === '/') {
+            return new Response(page(), {
+              headers: {
+                'content-type': TYPES['.html']!,
+                'content-security-policy': PAGE_CSP,
+                'cache-control': 'no-store',
+              },
+            });
+          }
+          return fail('not found', 404);
+        } catch (error) {
+          if (error instanceof PlannerError) return fail(error.message);
+          console.error(error);
+          return fail(error instanceof Error ? error.message : String(error), 500);
         }
-        if (url.pathname.startsWith('/plan/')) return serveFile(url.pathname.slice('/plan/'.length), origin);
-        if (url.pathname === '/') {
-          return new Response(page(), {
-            headers: {
-              'content-type': TYPES['.html']!,
-              'content-security-policy': PAGE_CSP,
-              'cache-control': 'no-store',
-            },
-          });
-        }
-        return fail('not found', 404);
-      } catch (error) {
-        if (error instanceof PlannerError) return fail(error.message);
-        console.error(error);
-        return fail(error instanceof Error ? error.message : String(error), 500);
-      }
-    },
-  });
+      },
+    });
+  // a port asked for is the caller's; a preferred one (the repo's last, ports.ts) gives way when it's taken
+  let server: Bun.Server<undefined>;
+  try {
+    server = serveOn(options.port ?? options.preferPort ?? 0);
+  } catch (error) {
+    if (options.port !== undefined || !options.preferPort) throw error;
+    server = serveOn(0);
+  }
 
   // an agent's edit to a plan (or a new plan), or to a plan's assets, reaches held stamps at once; the stamp
   // sees it by mtime. Nothing else in .floorplan/ (state folders, the server's own files) bumps
@@ -509,7 +523,8 @@ export async function startServer(
   const idleTimer = idleMs
     ? setInterval(() => {
         const someoneWaits = [...waiters.values()].some((set) => set.size > 0);
-        if (!someoneWaits && Date.now() - lastRequest > idleMs) stop();
+        // a transcription in flight is the reader waiting too
+        if (!someoneWaits && !transcribing() && Date.now() - lastRequest > idleMs) stop();
       }, 30_000)
     : null;
 

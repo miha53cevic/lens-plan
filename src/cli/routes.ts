@@ -17,7 +17,8 @@ import {
   syncRevision,
 } from './store.ts';
 import { readSettings, saveSettings } from './settings.ts';
-import { recordAll, TIMING_SIDES, type TimingSide } from './timings.ts';
+import { record, recordAll, TIMING_SIDES, type TimingSide } from './timings.ts';
+import { MAX_WAV_BYTES, transcribe, whisperStatus, WhisperNotReady } from './whisper.ts';
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -40,6 +41,15 @@ async function body<T>(request: Request): Promise<T> {
   } catch {
     throw new PlannerError('the body is not JSON');
   }
+}
+
+/** A raw body up to `max` bytes; a bigger one is refused before or as it's read */
+async function bytes(request: Request, max: number): Promise<Uint8Array> {
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (declared > max) throw new PlannerError('the body is too large');
+  const data = new Uint8Array(await request.arrayBuffer());
+  if (data.byteLength > max) throw new PlannerError('the body is too large');
+  return data;
 }
 
 const isString = (value: unknown): value is string => typeof value === 'string';
@@ -190,6 +200,29 @@ const ROUTES: Route[] = [
       const cleared = clearKinds({ root: server.root, plan: planParam(input.plan) }, picks);
       server.bump();
       return json({ cleared });
+    },
+  },
+  {
+    method: 'GET',
+    path: 'integrations',
+    handler: () => json({ whisper: whisperStatus() }),
+  },
+  {
+    method: 'POST',
+    path: 'voice/transcribe',
+    handler: async (server, request) => {
+      if (!(request.headers.get('content-type') ?? '').startsWith('audio/wav'))
+        throw new PlannerError('audio/wav only');
+      const wav = await bytes(request, MAX_WAV_BYTES);
+      try {
+        const { text, ms, seconds, model } = await transcribe(wav);
+        // durations and sizes only: never the audio or the text
+        record(server.root, 'server', 'voice.transcribe', ms, `${seconds.toFixed(1)} s · ${model}`);
+        return json({ text });
+      } catch (error) {
+        if (error instanceof WhisperNotReady) return fail(error.message, 409);
+        throw error;
+      }
     },
   },
   { method: 'POST', path: 'stop', handler: (server) => json({ ok: true, told: server.stop() }) },
