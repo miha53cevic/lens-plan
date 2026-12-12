@@ -14,6 +14,18 @@ export const replyUnseen = (name: string): string =>
     `if they want to carry on in the planner, \`floorplan open ${name} --listen\` reopens it.`,
   ].join('\n');
 
+/** What `listen` prints on a closed plan: nothing more will come. The first line is a kind the guide names. */
+export const listenClosed = (status: string, name: string): string =>
+  `ENDED — this plan is ${status} and closed, so nothing more will be sent. Stop listening; \`floorplan open ${name}\` reopens it if the user asks.`;
+
+/** What `listen` prints when a newer listen took the plan over. */
+export const SUPERSEDED =
+  'STOPPED — another listen took over this plan, and it gets what the user sends. Stop this one; nothing sent was lost.';
+
+/** What `open` adds when reopening threw away a Build it no agent collected. */
+export const DROPPED_BUILD =
+  'The user had pressed Build it, but no agent collected it; reopening dropped it. Tell them in the chat: they can press Build it again.';
+
 const HEADS: Record<Delivery['kind'], string> = {
   feedback:
     'FEEDBACK — update the plan only. Do not build, edit project code, install anything or commit because of this.',

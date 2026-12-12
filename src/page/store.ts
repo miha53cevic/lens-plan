@@ -14,6 +14,8 @@ export type PageState = {
   view: PlanView | null;
   /** The open plan's decisions, as its SDK read them (the stored ones until it has) */
   decisions: Decision[];
+  /** The open plan's SDK has reported its decisions: a refresh keeps them then, even none */
+  decisionsRead: boolean;
   /** The reader's answers: a decision is answered only once they pick */
   answers: Answers;
   /** What the plan pre-picks: its recommendation */
@@ -62,6 +64,7 @@ export const initialState = (settings: Settings = DEFAULT_SETTINGS): PageState =
   name: null,
   view: null,
   decisions: [],
+  decisionsRead: false,
   answers: {},
   defaults: {},
   commenting: true,

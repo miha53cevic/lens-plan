@@ -219,7 +219,11 @@ export function send(root: string, name: string, kind: SendKind, message: string
   return delivery;
 }
 
-/** Hands the waiting deliveries over, removing them: each goes to one agent once. */
+/**
+ * Hands the waiting deliveries over, removing them: each goes to one agent once. Known gap: a `listen` killed
+ * between this and printing them loses them (a few ms). A two-step handover (held in `handed` until the CLI
+ * acknowledges them) closes it, if it's ever seen.
+ */
 export function takeOutbox(root: string, name: string): Delivery[] {
   const state = readState(root, name);
   if (state.outbox.length === 0) return [];
@@ -229,6 +233,14 @@ export function takeOutbox(root: string, name: string): Delivery[] {
     next.taken = state.outbox.at(-1)!.kind === 'end' ? null : now();
   });
   return state.outbox;
+}
+
+/** A listen is the agent back: whatever it took, it isn't working on it any more. Writes only when it was. */
+export function clearTaken(root: string, name: string): void {
+  if (readState(root, name).taken === null) return;
+  change(root, name, (state) => {
+    state.taken = null;
+  });
 }
 
 /**
@@ -262,15 +274,28 @@ export function reply(root: string, name: string, text: string): PlanState | nul
   return state;
 }
 
-/** `liveMocks`: the setting as `open` found it, so a listen can tell the agent when it has changed since. */
-export function setStatus(root: string, name: string, status: PlanState['status'], liveMocks?: boolean): PlanState {
-  return change(root, name, (state) => {
+/**
+ * `liveMocks`: the setting as `open` found it, so a listen can tell the agent when it has changed since.
+ * `droppedBuild`: a reopen threw away a Build it no agent collected.
+ */
+export function setStatus(
+  root: string,
+  name: string,
+  status: PlanState['status'],
+  liveMocks?: boolean,
+): PlanState & { droppedBuild: boolean } {
+  let droppedBuild = false;
+  const state = change(root, name, (state) => {
     state.status = status;
     if (liveMocks !== undefined) state.guideLiveMocks = liveMocks;
     if (status === 'ended') state.taken = null;
-    // reopened: an end nobody collected mustn't stop the next listen
-    if (status === 'open') state.outbox = state.outbox.filter((delivery) => delivery.kind !== 'end');
+    // reopened: an end nobody collected mustn't stop the next listen, nor a build start one on an open plan
+    if (status === 'open') {
+      droppedBuild = state.outbox.some((delivery) => delivery.kind === 'build');
+      state.outbox = state.outbox.filter((delivery) => delivery.kind === 'feedback');
+    }
   });
+  return { ...state, droppedBuild };
 }
 
 function htmlNames(dir: string): string[] {

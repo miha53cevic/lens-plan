@@ -9,8 +9,10 @@ import { faviconHref } from '../shared/mark.ts';
 import { bundles, isBinary, type Bundles } from './bundle.ts';
 import { inside, PlannerError, planFile, plansDir, relPath } from './paths.ts';
 import { api, decode, fail, json, type ApiServer } from './routes.ts';
+import { isClosed } from '../shared/status.ts';
 import {
   assetsStamp,
+  clearTaken,
   ensurePlansDir,
   listPlans,
   readState,
@@ -157,6 +159,9 @@ export async function startServer(
   const sentAt = new Map<string, number>();
   const repliedAt = new Map<string, number>();
   const lastListen = new Map<string, number>();
+  // one listen per plan: the newest `floorplan listen` process's id, and the ids it took over from
+  const currentListen = new Map<string, string>();
+  const retired = new Map<string, Set<string>>();
   let lastRequest = Date.now();
   // pages holding a stamp, by the plan they show: a closed tab's request aborts, so it drops at once
   const viewers = new Map<string, number>();
@@ -200,8 +205,32 @@ export async function startServer(
     return answer;
   }
 
-  async function listen(name: string, request: Request): Promise<Response> {
+  /**
+   * A `floorplan listen` process says who it is (`id`) and whether this is a re-ask after a hold (`again`). A new
+   * one takes the plan over: the others are told so and exit. A re-ask never takes over (after a restart the server
+   * can't tell old from new); an old CLI, with no id, neither takes over nor is taken over.
+   */
+  const superseded = (name: string, id: string | null): boolean => id !== null && Boolean(retired.get(name)?.has(id));
+  function claimListen(name: string, id: string | null, again: boolean): void {
+    if (id === null) return;
+    const current = currentListen.get(name);
+    if (current === id || (again && current !== undefined)) return;
+    currentListen.set(name, id);
+    if (current === undefined) return;
+    const old = retired.get(name) ?? new Set<string>();
+    old.add(current);
+    // a few are plenty: an id is only ever re-asked with while its process lives
+    if (old.size > 20) old.delete(old.values().next().value!);
+    retired.set(name, old);
+    wake(name);
+  }
+
+  async function listen(name: string, request: Request, id: string | null = null, again = false): Promise<Response> {
     requirePlan(root, name);
+    if (superseded(name, id)) return json({ superseded: true });
+    claimListen(name, id, again);
+    // the agent is back: whatever it took, it isn't working on it any more (a re-ask is a listen that took nothing)
+    if (!again && readState(root, name).outbox.length === 0) clearTaken(root, name);
     const was = listening(name);
     let handedOver = false;
     let resolveWait: () => void = () => {};
@@ -212,7 +241,10 @@ export async function startServer(
     waiters.set(name, set.add(resolveWait));
     if (!was) bump();
     try {
-      if (!stopping && readState(root, name).outbox.length === 0) {
+      const before = readState(root, name);
+      // a closed plan takes no sends: nothing to wait for (a build nobody collected is still handed over)
+      if (before.outbox.length === 0 && isClosed(before.status)) return json({ closed: before.status });
+      if (!stopping && before.outbox.length === 0) {
         const timer = setTimeout(resolveWait, HOLD_MS);
         request.signal.addEventListener('abort', resolveWait);
         await woken;
@@ -221,12 +253,17 @@ export async function startServer(
       // a CLI that went away mustn't take the deliveries with it
       if (request.signal.aborted) return new Response(null, { status: 204 });
       if (stopping) return json({ stopped: true });
+      if (superseded(name, id)) return json({ superseded: true });
       const deliveries = takeOutbox(root, name);
       handedOver = deliveries.length > 0;
       const sent = sentAt.get(name);
       if (handedOver && sent !== undefined) record(root, 'server', 'send → listen', performance.now() - sent, name);
       sentAt.delete(name);
-      if (!handedOver) return new Response(null, { status: 204 });
+      if (!handedOver) {
+        // ended while it waited (`floorplan end`)
+        const { status } = readState(root, name);
+        return isClosed(status) ? json({ closed: status }) : new Response(null, { status: 204 });
+      }
       // only a send: an end needs no more of the guide
       const liveMocks = deliveries.at(-1)!.kind === 'end' ? null : takeLiveMocks(root, name, readSettings().liveMocks);
       return json(liveMocks === null ? { deliveries } : { deliveries, liveMocks });
@@ -296,11 +333,22 @@ export async function startServer(
       bump();
       wake(name);
     },
-    replied(name) {
+    replied(name, willListen) {
       const seen = viewing(name);
       if (seen) repliedAt.set(name, performance.now());
+      // `reply --listen`: its listen is on the way, so the page goes from working to listening, not via no agent
+      if (seen && willListen) {
+        lastListen.set(name, Date.now());
+        setTimeout(() => {
+          if (!listening(name)) bump();
+        }, LISTEN_GRACE_MS + 10).unref();
+      }
       bump();
       return seen;
+    },
+    ended(name) {
+      bump();
+      wake(name);
     },
     stop() {
       const told = [...waiters.values()].reduce((count, set) => count + set.size, 0);

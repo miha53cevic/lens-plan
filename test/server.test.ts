@@ -269,6 +269,77 @@ describe('the API', () => {
     expect(((await response.json()) as { deliveries: Delivery[] }).deliveries[0]?.kind).toBe('end');
   });
 
+  test('a new listen clears a send left taken: an agent that went away after it shows as none, not working', async () => {
+    const { url } = await serve();
+    await change(`${plan(url)}/send`, 'POST', { kind: 'feedback', message: 'a' });
+    await fetch(`${plan(url)}/listen`);
+    expect(((await (await fetch(plan(url))).json()) as PlanView).state.taken).not.toBeNull();
+    const ended = new AbortController();
+    const again = fetch(`${plan(url)}/listen?id=b`, { signal: ended.signal }).catch(() => null);
+    await Bun.sleep(100);
+    ended.abort();
+    await again;
+    expect(((await (await fetch(plan(url))).json()) as PlanView).state.taken).toBeNull();
+  });
+
+  test('a listen on a closed plan answers at once; one waiting hears floorplan end', async () => {
+    const { url } = await serve();
+    await change(`${plan(url)}/status`, 'POST', { status: 'open' });
+    const waiting = fetch(`${plan(url)}/listen?id=a`);
+    await Bun.sleep(100);
+    await change(`${plan(url)}/status`, 'POST', { status: 'ended' });
+    expect(await (await waiting).json()).toEqual({ closed: 'ended' });
+    expect(await (await fetch(`${plan(url)}/listen?id=b`)).json()).toEqual({ closed: 'ended' });
+  });
+
+  test('a build sent before anyone listened is still handed over on the built plan', async () => {
+    const { url } = await serve();
+    await change(`${plan(url)}/send`, 'POST', { kind: 'build', message: '' });
+    const { deliveries } = (await (await fetch(`${plan(url)}/listen`)).json()) as { deliveries: Delivery[] };
+    expect(deliveries[0]?.kind).toBe('build');
+  });
+
+  test('reopening a plan with an uncollected Build it says it dropped it', async () => {
+    const { url } = await serve();
+    await change(`${plan(url)}/send`, 'POST', { kind: 'build', message: '' });
+    const opened = await (await change(`${plan(url)}/status`, 'POST', { status: 'open' })).json();
+    expect(opened).toEqual({ ok: true, droppedBuild: true });
+  });
+
+  test('a new listen takes the plan over: the older is told, and its re-ask too', async () => {
+    const { url } = await serve();
+    const older = fetch(`${plan(url)}/listen?id=a`);
+    await Bun.sleep(50);
+    const newer = fetch(`${plan(url)}/listen?id=b`);
+    expect(await (await older).json()).toEqual({ superseded: true });
+    expect(await (await fetch(`${plan(url)}/listen?id=a&again=1`)).json()).toEqual({ superseded: true });
+    await change(`${plan(url)}/send`, 'POST', { kind: 'feedback', message: 'x' });
+    expect(((await (await newer).json()) as { deliveries: Delivery[] }).deliveries).toHaveLength(1);
+    // nobody else waits: the page shows the agent working, not listening
+    expect(((await (await fetch(plan(url))).json()) as PlanView).listening).toBe(false);
+  });
+
+  test('a re-ask never takes over: after a restart two listens can share the plan', async () => {
+    const { url } = await serve();
+    const one = fetch(`${plan(url)}/listen?id=a&again=1`);
+    const two = fetch(`${plan(url)}/listen?id=b&again=1`);
+    await Bun.sleep(100);
+    await change(`${plan(url)}/send`, 'POST', { kind: 'feedback', message: 'x' });
+    const statuses = (await Promise.all([one, two])).map((response) => response.status).sort();
+    expect(statuses).toEqual([200, 204]);
+  });
+
+  test('reply --listen counts as listening until its listen arrives', async () => {
+    const { url } = await serve();
+    await change(`${plan(url)}/send`, 'POST', { kind: 'feedback', message: 'a' });
+    await fetch(`${plan(url)}/listen`);
+    await change(`${plan(url)}/send`, 'POST', { kind: 'feedback', message: 'b' });
+    // a tab shows the plan: the grace after start
+    const replied = await (await change(`${plan(url)}/reply`, 'POST', { text: 'Done.', listen: true })).json();
+    expect(replied).toMatchObject({ viewing: true });
+    expect(((await (await fetch(plan(url))).json()) as PlanView).listening).toBe(true);
+  });
+
   test('settings: only valid fields are kept, widths clamped, and the page is served with them', async () => {
     const { url } = await serve();
     const response = await change(`${url}/api/settings`, 'POST', {

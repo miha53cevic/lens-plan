@@ -66,6 +66,23 @@ describe('the command', () => {
     expect(out).toContain('hello');
   }, 20_000);
 
+  test('a second listen takes over: the first prints STOPPED; end makes the second print ENDED', async () => {
+    const listen = () =>
+      Bun.spawn(['bun', CLI, 'listen', 'sample'], { cwd: root, env, stdout: 'pipe', stderr: 'ignore' });
+    const first = listen();
+    const { port } = JSON.parse(readFileSync(join(root, '.floorplan', 'server.json'), 'utf8')) as { port: number };
+    const base = `http://127.0.0.1:${port}/api/plans/sample`;
+    while (!((await (await fetch(base)).json()) as { listening: boolean }).listening) await Bun.sleep(50);
+    const second = listen();
+    const firstOut = await new Response(first.stdout).text();
+    expect(firstOut).toStartWith('STOPPED — another listen took over');
+    expect(Bun.spawnSync(['bun', CLI, 'end', 'sample'], { cwd: root, env }).exitCode).toBe(0);
+    const secondOut = await new Response(second.stdout).text();
+    expect(secondOut).toStartWith('ENDED — this plan is ended and closed');
+    // reopened for the tests after this one
+    Bun.spawnSync(['bun', CLI, 'open', 'sample', '--no-open'], { cwd: root, env });
+  }, 20_000);
+
   test('clear lists what floorplan keeps, and clears closed plans through the server', async () => {
     const { port } = JSON.parse(readFileSync(join(root, '.floorplan', 'server.json'), 'utf8')) as { port: number };
     writeFileSync(join(root, '.floorplan', 'old.html'), '<html><body><main>old</main></body></html>');

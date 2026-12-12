@@ -19,7 +19,16 @@ import {
 } from './discovery.ts';
 import { isBinary } from './bundle.ts';
 import { clearedText, clearKinds, clearListing, clearPick, describeKinds } from './clear.ts';
-import { formatDelivery, liveMocksNote, mergeDeliveries, REPLY_ENDED, replyUnseen } from './format.ts';
+import {
+  DROPPED_BUILD,
+  formatDelivery,
+  listenClosed,
+  liveMocksNote,
+  mergeDeliveries,
+  REPLY_ENDED,
+  replyUnseen,
+  SUPERSEDED,
+} from './format.ts';
 import guide from './guide.md' with { type: 'text' };
 import { guideText, mocksPassages } from './guideText.ts';
 import { findRoot, planArg, planFile, PlannerError, relPath } from './paths.ts';
@@ -228,10 +237,18 @@ async function listen(root: string, name: string): Promise<void> {
   const file = relPath(root, planFile(root, name));
   let base = await ensureServer(root);
   console.error(`floorplan: listening on ${file}; this exits when the user sends something.`);
+  // who this listen is: a newer one takes the plan over, and this one is told so
+  const id = crypto.randomUUID().slice(0, 8);
+  let again = false;
   for (;;) {
     let response: Response;
     try {
-      response = await call(base, 'GET', `/api/plans/${encodeURIComponent(name)}/listen`);
+      response = await call(
+        base,
+        'GET',
+        `/api/plans/${encodeURIComponent(name)}/listen?id=${id}${again ? '&again=1' : ''}`,
+      );
+      again = true;
     } catch (error) {
       if (error instanceof PlannerError) throw error;
       // the server went away (stopped or idle): what was sent is on disk, so a new one carries on
@@ -240,11 +257,16 @@ async function listen(root: string, name: string): Promise<void> {
       continue;
     }
     if (response.status === 204) continue;
-    const answer = (await response.json()) as { deliveries?: Delivery[]; stopped?: boolean; liveMocks?: boolean };
-    if (answer.stopped) {
-      console.log(STOPPED);
-      return;
-    }
+    const answer = (await response.json()) as {
+      deliveries?: Delivery[];
+      stopped?: boolean;
+      superseded?: boolean;
+      closed?: string;
+      liveMocks?: boolean;
+    };
+    if (answer.stopped) return console.log(STOPPED);
+    if (answer.superseded) return console.log(SUPERSEDED);
+    if (answer.closed) return console.log(listenClosed(answer.closed, name));
     const deliveries = answer.deliveries ?? [];
     const note =
       answer.liveMocks === undefined
@@ -358,10 +380,13 @@ async function main(argv: string[]): Promise<void> {
   if (command === 'open') {
     requireFile(root, name);
     const base = await ensureServer(root);
-    await call(base, 'POST', `${path}/status`, { status: 'open' });
+    const opened = (await (await call(base, 'POST', `${path}/status`, { status: 'open' })).json()) as {
+      droppedBuild?: boolean;
+    };
     const url = `${base}/?plan=${encodeURIComponent(name)}`;
     if (!flags.has('--no-open')) openBrowser(url);
     console.log(`Opened ${relPath(root, planFile(root, name))} at ${url}`);
+    if (opened.droppedBuild) console.log(DROPPED_BUILD);
     if (flags.has('--listen')) return listen(root, name);
     console.log(`Next: floorplan listen ${name}  (as a background task if you can)`);
     return;
@@ -376,7 +401,9 @@ async function main(argv: string[]): Promise<void> {
     const text = rest[1] === '-' ? await readStdin() : rest.slice(1).join(' ');
     if (!text.trim()) throw new PlannerError('reply needs a message: floorplan reply <plan> "<text>" (or - for stdin)');
     const base = await ensureServer(root);
-    const answer = (await (await call(base, 'POST', `${path}/reply`, { text })).json()) as {
+    const answer = (await (
+      await call(base, 'POST', `${path}/reply`, { text, listen: flags.has('--listen') })
+    ).json()) as {
       ended?: boolean;
       viewing?: boolean;
     };

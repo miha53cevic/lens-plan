@@ -215,6 +215,16 @@ describe('ending a plan', () => {
     expect(readState(root, 'sample').outbox).toEqual([]);
     expect(reply(root, 'sample', 'Back.')).not.toBeNull();
   });
+
+  test('reopening drops a Build it nobody collected and says so, but keeps waiting feedback', () => {
+    const root = tempRoot();
+    send(root, 'sample', 'feedback', 'first');
+    send(root, 'sample', 'build', '');
+    expect(setStatus(root, 'sample', 'open').droppedBuild).toBe(true);
+    expect(readState(root, 'sample')).toMatchObject({ status: 'open' });
+    expect(readState(root, 'sample').outbox.map((delivery) => delivery.kind)).toEqual(['feedback']);
+    expect(setStatus(root, 'sample', 'open').droppedBuild).toBe(false);
+  });
 });
 
 describe('what listen prints', () => {

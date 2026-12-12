@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setAnswers } from '../src/cli/store.ts';
 import type { Decision } from '../src/shared/types.ts';
 import {
   $,
@@ -123,5 +124,20 @@ describe('the planner page', () => {
     writeFileSync(join(planner.root, '.floorplan', 'sample.assets', 'mock.js'), 'mock');
     await until(() => /&assets=[1-9]/.test($('[data-part=frame]')?.getAttribute('src') ?? ''), 'a new frame');
     expect(must('[data-part=frame]').getAttribute('src')).toContain(`rev=${revision}&`);
+  });
+
+  test('a revision that drops every decision empties the drawer, even when a refresh brings an older view', async () => {
+    await fromSdk({ type: 'ready', decisions: [STORAGE], answers: {} });
+    await click('#drawer-decisions');
+    await until(() => $$('[data-part=decision]').length === 1, 'the decision');
+    // the new revision's plan has none; the page saves that
+    await fromSdk({ type: 'ready', decisions: [], answers: {} });
+    await until(() => state(planner).decisions.length === 0, 'no decisions saved');
+    // a refresh that set out before the save lands with the older state (written here as it was, then a bump)
+    setAnswers(planner.root, 'sample', [STORAGE], { storage: 'docs' }, {});
+    const file = join(planner.root, '.floorplan', 'sample.html');
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    await Bun.sleep(400);
+    expect($$('[data-part=decision]').length).toBe(0);
   });
 });

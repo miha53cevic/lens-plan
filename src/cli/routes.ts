@@ -127,15 +127,18 @@ export type ApiServer = {
   /** Something the page shows changed: held stamps answer */
   bump(): void;
   heldStamp(since: string | null, plan: string | null, request: Request): Promise<Response>;
-  listen(name: string, request: Request): Promise<Response>;
+  /** `id`: the `floorplan listen` process; `again`: its re-ask after a hold */
+  listen(name: string, request: Request, id: string | null, again: boolean): Promise<Response>;
   /** An agent waits in `listen` on the plan */
   listening(name: string): boolean;
   /** The open plan for the page (and, for the timings, when a reply reached it) */
   view(name: string): PlanView;
   /** A send was queued: a waiting `listen` gets it */
   sent(name: string): void;
-  /** A reply was posted; whether a tab shows the plan */
-  replied(name: string): boolean;
+  /** A reply was posted (`willListen`: `reply --listen`); whether a tab shows the plan */
+  replied(name: string, willListen: boolean): boolean;
+  /** The plan was ended from the agent's side: a waiting listen hears it */
+  ended(name: string): void;
   /** Stops after the answer is out; how many listening agents are told */
   stop(): number;
 };
@@ -204,7 +207,8 @@ const ROUTES: Route[] = [
   {
     method: 'GET',
     path: 'plans/:name/listen',
-    handler: (server, request, _url, { name }) => server.listen(name, request),
+    handler: (server, request, url, { name }) =>
+      server.listen(name, request, url.searchParams.get('id')?.slice(0, 64) || null, url.searchParams.has('again')),
   },
   {
     method: 'POST',
@@ -268,13 +272,13 @@ const ROUTES: Route[] = [
     method: 'POST',
     path: 'plans/:name/reply',
     handler: async (server, request, _url, { name }) => {
-      const input = await body<{ text: unknown }>(request);
+      const input = await body<{ text: unknown; listen: unknown }>(request);
       const posted = reply(server.root, name, isString(input.text) ? input.text.slice(0, 20000) : '');
       if (!posted) {
         server.bump();
         return json({ ended: true });
       }
-      return json({ ok: true, viewing: server.replied(name) });
+      return json({ ok: true, viewing: server.replied(name, input.listen === true) });
     },
   },
   {
@@ -285,9 +289,15 @@ const ROUTES: Route[] = [
       if (input.status !== 'open' && input.status !== 'ended') throw new PlannerError('status must be open or ended');
       syncRevision(server.root, name);
       // an open is the agent's: it has just loaded the guide with the setting as it is now
-      setStatus(server.root, name, input.status, input.status === 'open' ? readSettings().liveMocks : undefined);
-      server.bump();
-      return json({ ok: true });
+      const { droppedBuild } = setStatus(
+        server.root,
+        name,
+        input.status,
+        input.status === 'open' ? readSettings().liveMocks : undefined,
+      );
+      if (input.status === 'ended') server.ended(name);
+      else server.bump();
+      return json(droppedBuild ? { ok: true, droppedBuild } : { ok: true });
     },
   },
 ];

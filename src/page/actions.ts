@@ -161,7 +161,9 @@ export async function refresh(again = true): Promise<void> {
     view,
     // a pick made while this was on its way is newer than what it brought back
     answers: samePlan && answerSaves !== saves ? before.answers : (view?.state.answers ?? {}),
-    ...(samePlan && before.decisions.length > 0
+    // once the plan's SDK has said what it has, those stand: a view fetched before its reload would put back
+    // decisions the new revision removed
+    ...(samePlan && before.decisionsRead
       ? {}
       : { decisions: view?.state.decisions ?? [], defaults: view?.state.defaults ?? {} }),
     ...(replied && !chatShown ? { unseenReplies: before.unseenReplies + replies } : {}),
@@ -186,6 +188,7 @@ export function openPlan(name: string): void {
     message: '',
     drawerTab: 'chat',
     changes: null,
+    decisionsRead: false,
   });
   history.replaceState(null, '', `?plan=${enc(name)}`);
   heldStamp?.abort();
@@ -250,7 +253,7 @@ export async function onFrameMessage(event: MessageEvent<FromSdk>): Promise<void
     // own, not the view's: a pick is there at once, the view only once a refresh brings it back (and a reload in
     // between would save the older answers over it)
     const answers = Object.fromEntries(Object.entries(getState().answers).filter(([id]) => ids.has(id)));
-    update({ decisions: message.decisions, defaults: message.answers, answers, changes: null });
+    update({ decisions: message.decisions, decisionsRead: true, defaults: message.answers, answers, changes: null });
     // the frame stays unseen until it has applied these and painted (PlanFrame)
     const { previous, current } = await changeTexts(view.name, view.state.revision);
     toSdk({
